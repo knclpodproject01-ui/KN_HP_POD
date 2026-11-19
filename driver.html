@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ข้อมูลคนขับ - Driver Profile</title>
+  <script src="./config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body { font-family: sans-serif; max-width: 480px; margin: 24px auto; padding: 0 16px; }
+    .field { margin-bottom: 12px; }
+    label { display: block; margin-bottom: 4px; font-weight: bold; }
+    input, select, button { width: 100%; padding: 10px; box-sizing: border-box; }
+    button { background: #06c755; color: #fff; border: none; font-size: 16px; cursor: pointer; margin-top: 8px; }
+    .status { margin-top: 12px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <h2>ข้อมูลคนขับ (Driver Profile)</h2>
+  <div id="uidDisplay">LINE UID: กำลังโหลด...</div>
+  <hr />
+
+  <form id="driverForm">
+    <div class="field">
+      <label for="first_name">ชื่อจริง (first_name)</label>
+      <input type="text" id="first_name" required />
+    </div>
+    <div class="field">
+      <label for="last_name">นามสกุล (last_name)</label>
+      <input type="text" id="last_name" required />
+    </div>
+    <div class="field">
+      <label for="license_plate">ทะเบียนรถ (license_plate)</label>
+      <input type="text" id="license_plate" required />
+    </div>
+    <div class="field">
+      <label for="is_kn_driver">สถานะคนขับ K&amp;N (is_kn_driver)</label>
+      <select id="is_kn_driver">
+        <option value="YES">YES</option>
+        <option value="NO">NO</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="company">บริษัท (company)</label>
+      <input type="text" id="company" />
+    </div>
+    <button type="submit">บันทึกข้อมูล</button>
+  </form>
+
+  <div class="status" id="statusMsg"></div>
+
+  <script>
+    const appConfig = window.APP_CONFIG || {};
+    const SUPABASE_URL = appConfig.SUPABASE_URL;
+    const SUPABASE_KEY = appConfig.SUPABASE_KEY;
+
+    const uidDisplay = document.getElementById("uidDisplay");
+    const statusMsg = document.getElementById("statusMsg");
+    const form = document.getElementById("driverForm");
+
+    if (!SUPABASE_URL || !SUPABASE_KEY) {
+      uidDisplay.textContent = "LINE UID: ตั้งค่าไม่สมบูรณ์";
+      statusMsg.textContent = "ไม่พบ SUPABASE_URL หรือ SUPABASE_KEY ใน config.js";
+    }
+
+    const db = SUPABASE_URL && SUPABASE_KEY
+      ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY)
+      : null;
+
+    // รับ line_uid จาก URL query (?line_uid=Uxxxx) หรือ sessionStorage (ต่อยอดกับ LIFF ได้เลย)
+    const params = new URLSearchParams(window.location.search);
+    const lineUid = params.get("line_uid") || sessionStorage.getItem("line_uid") || "";
+
+    async function loadDriverData() {
+      if (!db) return;
+
+      if (!lineUid) {
+        uidDisplay.textContent = "LINE UID: ไม่พบค่า line_uid";
+        statusMsg.textContent = "กรุณาเข้าสู่ระบบผ่านหน้า LIFF ก่อนครับ";
+        return;
+      }
+
+      uidDisplay.textContent = `LINE UID: ${lineUid}`;
+
+      const { data, error } = await db
+        .from("TBL_DRIVERS")
+        .select("id, line_uid, first_name, last_name, license_plate, is_kn_driver, company")
+        .eq("line_uid", lineUid)
+        .maybeSingle();
+
+      if (error) {
+        statusMsg.textContent = `โหลดข้อมูลไม่สำเร็จ: ${error.message}`;
+        return;
+      }
+
+      if (data) {
+        document.getElementById("first_name").value = data.first_name || "";
+        document.getElementById("last_name").value = data.last_name || "";
+        document.getElementById("license_plate").value = data.license_plate || "";
+        document.getElementById("is_kn_driver").value = data.is_kn_driver || "NO";
+        document.getElementById("company").value = data.company || "";
+      }
