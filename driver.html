@@ -6,18 +6,21 @@
   <title>ข้อมูลคนขับ - Driver Profile</title>
   <script src="./config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
   <style>
     body { font-family: sans-serif; max-width: 480px; margin: 24px auto; padding: 0 16px; }
     .field { margin-bottom: 12px; }
     label { display: block; margin-bottom: 4px; font-weight: bold; }
     input, select, button { width: 100%; padding: 10px; box-sizing: border-box; }
     button { background: #06c755; color: #fff; border: none; font-size: 16px; cursor: pointer; margin-top: 8px; }
-    .status { margin-top: 12px; font-size: 14px; }
+    button:disabled { background: #9ca3af; cursor: not-allowed; }
+    .status { margin-top: 12px; font-size: 14px; white-space: pre-wrap; }
+    .uid-box { background: #f3f4f6; padding: 10px; border-radius: 6px; word-break: break-all; }
   </style>
 </head>
 <body>
   <h2>ข้อมูลคนขับ (Driver Profile)</h2>
-  <div id="uidDisplay">LINE UID: กำลังโหลด...</div>
+  <div id="uidDisplay" class="uid-box">LINE UID: กำลังตรวจสอบ...</div>
   <hr />
 
   <form id="driverForm">
@@ -44,59 +47,140 @@
       <label for="company">บริษัท (company)</label>
       <input type="text" id="company" />
     </div>
-    <button type="submit">บันทึกข้อมูล</button>
+    <button type="submit" id="saveBtn" disabled>บันทึกข้อมูล</button>
   </form>
 
   <div class="status" id="statusMsg"></div>
 
   <script>
-    const appConfig = window.APP_CONFIG || {};
-    const SUPABASE_URL = appConfig.SUPABASE_URL;
-    const SUPABASE_KEY = appConfig.SUPABASE_KEY;
+    const uidEl = document.getElementById("uidDisplay");
+    const statusEl = document.getElementById("statusMsg");
+    const formEl = document.getElementById("driverForm");
+    const saveBtnEl = document.getElementById("saveBtn");
 
-    const uidDisplay = document.getElementById("uidDisplay");
-    const statusMsg = document.getElementById("statusMsg");
-    const form = document.getElementById("driverForm");
-
-    if (!SUPABASE_URL || !SUPABASE_KEY) {
-      uidDisplay.textContent = "LINE UID: ตั้งค่าไม่สมบูรณ์";
-      statusMsg.textContent = "ไม่พบ SUPABASE_URL หรือ SUPABASE_KEY ใน config.js";
+    function showError(msg) {
+      console.error(msg);
+      statusEl.style.color = "#b91c1c";
+      statusEl.textContent = msg;
     }
 
-    const db = SUPABASE_URL && SUPABASE_KEY
-      ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY)
-      : null;
+    function showInfo(msg) {
+      statusEl.style.color = "#065f46";
+      statusEl.textContent = msg;
+    }
 
-    // รับ line_uid จาก URL query (?line_uid=Uxxxx) หรือ sessionStorage (ต่อยอดกับ LIFF ได้เลย)
-    const params = new URLSearchParams(window.location.search);
-    const lineUid = params.get("line_uid") || sessionStorage.getItem("line_uid") || "";
+    window.addEventListener("error", (event) => {
+      uidEl.textContent = "LINE UID: เกิดข้อผิดพลาดในสคริปต์";
+      showError(`Script Error: ${event.message} (${event.filename}:${event.lineno})`);
+    });
 
-    async function loadDriverData() {
-      if (!db) return;
+    let currentLineUid = "";
+    let db = null;
 
-      if (!lineUid) {
-        uidDisplay.textContent = "LINE UID: ไม่พบค่า line_uid";
-        statusMsg.textContent = "กรุณาเข้าสู่ระบบผ่านหน้า LIFF ก่อนครับ";
-        return;
+    async function initPage() {
+      try {
+        const cfg = window.APP_CONFIG || {};
+        if (!cfg.SUPABASE_URL || !cfg.SUPABASE_KEY) {
+          uidEl.textContent = "LINE UID: ไม่พบ config.js";
+          showError("กรุณาตรวจสอบว่ามีไฟล์ config.js อยู่โฟลเดอร์เดียวกับ driver.html และมี SUPABASE_URL, SUPABASE_KEY");
+          return;
+        }
+
+        db = supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY);
+
+        // 1. ลองรับจาก URL query หรือ sessionStorage ก่อน
+        const params = new URLSearchParams(window.location.search);
+        currentLineUid = (params.get("line_uid") || sessionStorage.getItem("line_uid") || "").trim();
+
+        // 2. หากตั้งค่า LIFF_ID ไว้ใน config.js ให้ดึงโปรไฟล์จาก LINE LIFF
+        if (!currentLineUid && cfg.LIFF_ID && typeof liff !== "undefined") {
+          await liff.init({ liffId: cfg.LIFF_ID });
+          if (!liff.isLoggedIn()) {
+            liff.login();
+            return;
+          }
+          const profile = await liff.getProfile();
+          currentLineUid = (profile.userId || "").trim();
+
+          if (currentLineUid) {
+            sessionStorage.setItem("line_uid", currentLineUid);
+            // upsert line_uid ลง TBL_DRIVERS ทันทีเมื่อ login ผ่าน LIFF
+            const { error: upsertErr } = await db
+              .from("TBL_DRIVERS")
+              .upsert([{ line_uid: currentLineUid }], { onConflict: "line_uid" });
+            if (upsertErr) {
+              console.warn("Upsert warning:", upsertErr.message);
+            }
+          }
+        }
+
+        if (!currentLineUid) {
+          uidEl.textContent = "LINE UID: ไม่พบค่า line_uid";
+          showError("ไม่พบ line_uid ใน URL (?line_uid=...) หรือ sessionStorage และยังไม่ได้ตั้งค่า LIFF_ID ใน config.js");
+          return;
+        }
+
+        uidEl.textContent = `LINE UID: ${currentLineUid}`;
+        saveBtnEl.disabled = false;
+
+        // 3. โหลดข้อมูลเดิมจาก TBL_DRIVERS ตาม line_uid
+        const { data, error } = await db
+          .from("TBL_DRIVERS")
+          .select("id, line_uid, first_name, last_name, license_plate, is_kn_driver, company")
+          .eq("line_uid", currentLineUid)
+          .maybeSingle();
+
+        if (error) {
+          showError(`โหลดข้อมูลจาก TBL_DRIVERS ไม่สำเร็จ: ${error.message}`);
+          return;
+        }
+
+        if (data) {
+          document.getElementById("first_name").value = data.first_name || "";
+          document.getElementById("last_name").value = data.last_name || "";
+          document.getElementById("license_plate").value = data.license_plate || "";
+          document.getElementById("is_kn_driver").value = data.is_kn_driver || "YES";
+          document.getElementById("company").value = data.company || "";
+          showInfo("โหลดข้อมูลคนขับเรียบร้อยแล้ว");
+        } else {
+          showInfo("ยังไม่มีข้อมูลรายละเอียดในตาราง กรอกข้อมูลแล้วกดบันทึกได้เลย");
+        }
+      } catch (err) {
+        uidEl.textContent = "LINE UID: โหลดไม่สำเร็จ";
+        showError(`Unexpected Error: ${err.message || err}`);
       }
+    }
 
-      uidDisplay.textContent = `LINE UID: ${lineUid}`;
+    formEl.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!db || !currentLineUid) return;
 
-      const { data, error } = await db
+      saveBtnEl.disabled = true;
+      showInfo("กำลังบันทึกข้อมูล...");
+
+      const payload = {
+        first_name: document.getElementById("first_name").value.trim(),
+        last_name: document.getElementById("last_name").value.trim(),
+        license_plate: document.getElementById("license_plate").value.trim(),
+        is_kn_driver: document.getElementById("is_kn_driver").value,
+        company: document.getElementById("company").value.trim() || null,
+      };
+
+      const { error } = await db
         .from("TBL_DRIVERS")
-        .select("id, line_uid, first_name, last_name, license_plate, is_kn_driver, company")
-        .eq("line_uid", lineUid)
-        .maybeSingle();
+        .update(payload)
+        .eq("line_uid", currentLineUid);
+
+      saveBtnEl.disabled = false;
 
       if (error) {
-        statusMsg.textContent = `โหลดข้อมูลไม่สำเร็จ: ${error.message}`;
-        return;
+        showError(`บันทึกไม่สำเร็จ: ${error.message}`);
+      } else {
+        showInfo("บันทึกข้อมูลลง TBL_DRIVERS เรียบร้อยแล้วครับ");
       }
+    });
 
-      if (data) {
-        document.getElementById("first_name").value = data.first_name || "";
-        document.getElementById("last_name").value = data.last_name || "";
-        document.getElementById("license_plate").value = data.license_plate || "";
-        document.getElementById("is_kn_driver").value = data.is_kn_driver || "NO";
-        document.getElementById("company").value = data.company || "";
-      }
+    initPage();
+  </script>
+</body>
+</html>
