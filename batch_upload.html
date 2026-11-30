@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <title>CSV to Supabase Importer</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Papa Parse สำหรับแปลง CSV -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <!-- Supabase JS Library -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <!-- โหลดค่า Configuration จากไฟล์ config.js ภายนอก -->
+    <script src="config.js"></script>
+</head>
+<body class="bg-gray-50 p-8">
+    <div class="max-w-4xl mx-auto bg-white p-6 rounded-lg shadow">
+        <h2 class="text-xl font-bold mb-4">อัปโหลด CSV เข้า Supabase (ผ่าน GitHub Pages)</h2>
+        
+        <!-- File Input Zone -->
+        <div class="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center cursor-pointer hover:border-blue-500">
+            <input type="file" id="csvFile" accept=".csv" class="hidden" onchange="handleFileSelect(event)">
+            <label for="csvFile" class="cursor-pointer">
+                <p class="text-gray-600">คลิกเพื่อเลือกไฟล์ CSV หรือลากไฟล์มาวางที่นี่</p>
+                <span id="fileName" class="text-sm text-blue-600 font-medium mt-2 block"></span>
+            </label>
+        </div>
+
+        <!-- Preview Section -->
+        <div id="previewContainer" class="mt-6 hidden">
+            <h3 class="font-semibold text-gray-700 mb-2">ตัวอย่างข้อมูล (5 แถวแรก):</h3>
+            <div class="overflow-x-auto border rounded max-h-60 mb-4">
+                <table id="previewTable" class="min-w-full divide-y divide-gray-200 text-sm"></table>
+            </div>
+            <button id="uploadBtn" onclick="uploadToSupabase()" class="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700 font-medium">
+                บันทึกข้อมูลลง Supabase
+            </button>
+            <span id="statusMsg" class="ml-3 text-sm text-gray-600"></span>
+        </div>
+    </div>
+
+    <script>
+        // กำหนดค่า Supabase Client ผ่าน window.APP_CONFIG จากไฟล์ config.js
+        const supabaseClient = window.supabase.createClient(
+            window.APP_CONFIG.SUPABASE_URL,
+            window.APP_CONFIG.SUPABASE_KEY
+        );
+        
+        let parsedData = [];
+
+        function handleFileSelect(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            document.getElementById('fileName').innerText = `ไฟล์ที่เลือก: ${file.name}`;
+
+            // อ่านไฟล์ CSV ด้วย Papa Parse
+            Papa.parse(file, {
+                header: true,
+                skipEmptyLines: true,
+                complete: function(results) {
+                    parsedData = results.data;
+                    showPreview(results.meta.fields, parsedData.slice(0, 5));
+                },
+                error: function(error) {
+                    alert("เกิดข้อผิดพลาดในการอ่านไฟล์ CSV: " + error.message);
+                }
+            });
+        }
+
+        function showPreview(headers, rows) {
+            const container = document.getElementById('previewContainer');
+            const table = document.getElementById('previewTable');
+            container.classList.remove('hidden');
+
+            let html = `<thead class="bg-gray-100"><tr>`;
+            headers.forEach(h => html += `<th class="px-4 py-2 text-left">${h}</th>`);
+            html += `</tr></thead><tbody class="divide-y divide-gray-200">`;
+
+            rows.forEach(row => {
+                html += `<tr>`;
+                headers.forEach(h => html += `<td class="px-4 py-2">${row[h] || ''}</td>`);
+                html += `</tr>`;
+            });
+            html += `</tbody>`;
+            table.innerHTML = html;
+        }
+
+        async function uploadToSupabase() {
+            if (parsedData.length === 0) return;
+
+            const btn = document.getElementById('uploadBtn');
+            const statusMsg = document.getElementById('statusMsg');
+            btn.disabled = true;
+            statusMsg.innerText = "กำลังอัปโหลดข้อมูล...";
+
+            try {
+                // แบ่งส่งข้อมูลเป็นก้อนๆ (Chunk ขนาดก้อนละ 500 แถว) เพื่อป้องกัน request ใหญ่เกินไป
+                const chunkSize = 500;
+                for (let i = 0; i < parsedData.length; i += chunkSize) {
+                    const chunk = parsedData.slice(i, i + chunkSize);
+
+                    // ทำการ Insert เข้า Table ชื่อ 'products' (สามารถเปลี่ยนชื่อตารางตามต้องการ)
+                    const { data, error } = await supabaseClient
+                        .from('products') 
+                        .insert(chunk);
+
+                    if (error) throw error;
+                    
+                    statusMsg.innerText = `กำลังอัปโหลด... (${Math.min(i + chunkSize, parsedData.length)} / ${parsedData.length} แถว)`;
+                }
+
+                statusMsg.innerText = `✅ นำเข้าข้อมูลสำเร็จทั้งหมด ${parsedData.length} แถว!`;
+                btn.classList.remove('bg-green-600', 'hover:bg-green-700');
+                btn.classList.add('bg-gray-400');
+            } catch (error) {
+                console.error("Supabase Error:", error);
+                alert("เกิดข้อผิดพลาดในการบันทึกข้อมูล: " + error.message);
+                btn.disabled = false;
+                statusMsg.innerText = "❌ เกิดข้อผิดพลาด";
+            }
+        }
+    </script>
+</body>
+</html>

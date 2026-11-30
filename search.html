@@ -8,7 +8,6 @@
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="config.js"></script>
-    <!-- เพิ่ม Library สำหรับช่วยอ่าน Barcode จากกล้อง (Html5-qrcode) -->
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
 
     <style>
@@ -27,10 +26,26 @@
             margin: 0 auto;
         }
 
+        .top-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 6px;
+        }
+
         h2 {
             font-size: 16px;
-            margin-bottom: 6px;
             color: #1a1a1a;
+        }
+
+        .logout-btn {
+            padding: 4px 8px;
+            font-size: 11px;
+            background: #dc3545;
+            color: #fff;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
         }
 
         .search-card {
@@ -98,7 +113,6 @@
             margin-bottom: 6px;
         }
 
-        /* จัดแถวช่องกรองด่วน + ปุ่มสแกนให้อยู่ด้วยกัน */
         .filter-row {
             display: flex;
             gap: 6px;
@@ -131,7 +145,6 @@
             gap: 4px;
         }
 
-        /* ส่วนแสดงกล้องสแกน */
         #reader {
             width: 100%;
             max-height: 250px;
@@ -200,18 +213,16 @@
             font-size: 12px;
             background: #0066cc;
         }
-
-        .hidden {
-            display: none;
-        }
     </style>
 </head>
 
 <body>
 
     <div class="container">
-
-        <h2>HP POD Search</h2>
+        <div class="top-bar">
+            <h2>HP POD Search</h2>
+            <button class="logout-btn" onclick="logout()">ออกจากระบบ</button>
+        </div>
 
         <div class="search-card">
             <label class="form-label">
@@ -232,7 +243,6 @@
     </div>
 
     <script>
-
         const client = window.supabase.createClient(
             window.APP_CONFIG.SUPABASE_URL,
             window.APP_CONFIG.SUPABASE_KEY
@@ -242,13 +252,57 @@
         let currentTripNumber = "";
         let html5QrCode = null;
 
+        async function isUserAllowed(db, userId) {
+            if (!userId) return false;
+            const { data, error } = await db
+                .from("TBL_POD_ALLOWED_USERS")
+                .select("user_uid, is_active")
+                .eq("user_uid", userId)
+                .eq("is_active", true)
+                .maybeSingle();
+
+            if (error) {
+                console.error("Allowlist check error:", error.message);
+                return false;
+            }
+            return Boolean(data);
+        }
+
+        async function checkAuthGuard() {
+            const { data } = await client.auth.getSession();
+            const user = data?.session?.user;
+            const allowed = await isUserAllowed(client, user?.id);
+            if (!user || !allowed) {
+                await client.auth.signOut();
+                sessionStorage.removeItem("hp_auth_uid");
+                window.location.href = "index.html";
+                return false;
+            }
+            sessionStorage.setItem("hp_auth_uid", user.id);
+            return true;
+        }
+
+        async function logout() {
+            await client.auth.signOut();
+            sessionStorage.removeItem("hp_auth_uid");
+            window.location.href = "index.html";
+        }
+
         function clearTrip() {
             document.getElementById("trip_number").value = "";
             localStorage.removeItem("hp_trip_number");
         }
 
-        window.onload = function () {
+        window.onload = async function () {
+            const ok = await checkAuthGuard();
+            if (!ok) return;
+
             const params = new URLSearchParams(window.location.search);
+            const lineUid = params.get("line_uid");
+            if (lineUid) {
+                sessionStorage.setItem("line_uid", lineUid);
+            }
+
             let trip = params.get("trip_number") || localStorage.getItem("hp_trip_number") || "";
 
             if (trip) {
@@ -290,7 +344,6 @@
 
             document.getElementById("result").innerHTML = `<div style="text-align:center; padding:10px; font-size:12px;">กำลังค้นหา...</div>`;
 
-            // Query ตามเงื่อนไข: select distinct trip_number, destination, destination_remark from TBL_KN_HP_POD_SHIPREF where trip_number = ...
             const result = await client
                 .from("TBL_KN_HP_POD_SHIPREF")
                 .select("trip_number,destination,destination_remark")
@@ -306,7 +359,6 @@
                 return;
             }
 
-            // กรองค่าที่ไม่ซ้ำกัน (Distinct) ฝั่ง JavaScript เพื่อความแม่นยำ
             const uniqueMap = new Map();
             result.data.forEach(item => {
                 const key = `${item.trip_number}|${item.destination}|${item.destination_remark}`;
@@ -325,10 +377,8 @@
         <span>รายการทั้งหมด: ${cachedOrders.length} ปลายทาง</span>
     </div>
 
-    <!-- พื้นที่แสดงกล้องสแกน (ซ่อนไว้ก่อนจนกว่าจะกดปุ่ม) -->
     <div id="reader"></div>
 
-    <!-- ช่องกรองด่วน (ค้นหาจาก destination) + ปุ่มสแกน Barcode -->
     <div class="filter-row">
         <input type="text" id="quickFilter" class="quick-filter-input" placeholder="🔍 กรองปลายทาง (Destination)..." oninput="filterOrders()">
         <button class="scan-barcode-btn" onclick="startScanner()">📷 สแกน</button>
@@ -347,7 +397,6 @@
             document.getElementById("result").innerHTML = html;
         }
 
-        // ฟังก์ชันเปิดกล้องสแกน Barcode/QR Code
         function startScanner() {
             const readerDiv = document.getElementById("reader");
             readerDiv.style.display = "block";
@@ -357,23 +406,20 @@
             }
 
             html5QrCode.start(
-                { facingMode: "environment" }, // ใช้กล้องหลัง
+                { facingMode: "environment" },
                 {
                     fps: 10,
                     qrbox: { width: 250, height: 100 }
                 },
                 (decodedText, decodedResult) => {
-                    // เมื่อสแกนสำเร็จ นำไปกรองที่ Quick Filter
                     document.getElementById("quickFilter").value = decodedText;
                     filterOrders();
 
-                    // ปิดกล้องหลังสแกนสำเร็จ
                     html5QrCode.stop().then(() => {
                         readerDiv.style.display = "none";
                     }).catch(err => console.error(err));
                 },
                 (errorMessage) => {
-                    // กำลังสแกนหา...
                 }
             ).catch(err => {
                 alert("ไม่สามารถเปิดกล้องได้ กรุณาตรวจสอบสิทธิ์การใช้งานกล้อง: " + err);
@@ -381,7 +427,6 @@
             });
         }
 
-        // แก้ไข QuickFilter ให้ไปค้นหาจาก destination ตามข้อ 5
         function filterOrders() {
             const keyword = document.getElementById("quickFilter").value.toLowerCase().trim();
 
@@ -393,11 +438,16 @@
             document.getElementById("resultCount").innerText = filtered.length;
         }
 
-        // แก้ไขฟังก์ชัน openOrder ใน search.html ให้แนบค่า destination ไปด้วย
         function openOrder(tripNumber, destination) {
-            window.location.href = `index.html?trip_number=${encodeURIComponent(tripNumber)}&destination=${encodeURIComponent(destination)}`;
+            const lineUid = sessionStorage.getItem("line_uid") || "";
+            const url = new URL("pod.html", window.location.href);
+            url.searchParams.set("trip_number", tripNumber);
+            url.searchParams.set("destination", destination);
+            if (lineUid) {
+                url.searchParams.set("line_uid", lineUid);
+            }
+            window.location.href = url.toString();
         }
-
     </script>
 
 </body>
