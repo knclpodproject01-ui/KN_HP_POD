@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HP POD - มอบหมายงานคนขับ (Trip Assignment)</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./config.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: #f4f6f9; margin: 0; padding: 16px; color: #1e293b; }
+    .container { max-width: 720px; margin: 0 auto; }
+    .card { background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 16px; }
+    h2 { margin: 0 0 8px; font-size: 1.25rem; color: #0f172a; }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; background: #e0f2fe; color: #0369a1; }
+    .form-group { margin-bottom: 14px; }
+    label { display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 6px; }
+    input, select { width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem; }
+    button { width: 100%; padding: 12px; background: #0284c7; color: #fff; border: none; border-radius: 8px; font-size: 1rem; font-weight: 600; cursor: pointer; }
+    button:disabled { background: #94a3b8; cursor: not-allowed; }
+    .alert { padding: 10px 12px; border-radius: 8px; margin-top: 12px; font-size: 0.9rem; display: none; }
+    .alert.success { background: #dcfce7; color: #166534; display: block; }
+    .alert.error { background: #fee2e2; color: #991b1b; display: block; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin-top: 8px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #e2e8f0; }
+    th { background: #f8fafc; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- ส่วนหัวแสดงข้อมูลผู้ล็อกอิน -->
+    <div class="card">
+      <h2>มอบหมายงานคนขับ (Trip Assignment)</h2>
+      <div id="userInfo" style="font-size: 0.9rem; color: #475569;">กำลังตรวจสอบสิทธิ์ผู้ใช้งาน...</div>
+    </div>
+
+    <!-- ฟอร์ม Assign งาน -->
+    <div class="card" id="assignCard" style="display:none;">
+      <form id="assignForm">
+        <div class="form-group">
+          <label for="tripNumber">เลขที่ Trip (Trip Number)</label>
+          <input type="text" id="tripNumber" placeholder="เช่น 2026110601" required />
+        </div>
+
+        <div class="form-group">
+          <label for="driverSelect">เลือกคนขับรถ (Driver)</label>
+          <select id="driverSelect" required>
+            <option value="">-- กำลังโหลดรายชื่อคนขับ --</option>
+          </select>
+        </div>
+
+        <button type="submit" id="submitBtn">บันทึกการมอบหมายงาน</button>
+        <div id="statusMsg" class="alert"></div>
+      </form>
+    </div>
+
+    <!-- ตารางรายการที่ Assign แล้ว -->
+    <div class="card" id="listCard" style="display:none;">
+      <h2>รายการ Trip ที่มอบหมายแล้ว</h2>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Trip Number</th>
+              <th>บริษัท</th>
+              <th>คนขับรถ</th>
+              <th>สถานะ</th>
+              <th>อัปเดตล่าสุด</th>
+            </tr>
+          </thead>
+          <tbody id="assignmentTableBody">
+            <tr><td colspan="5">กำลังโหลดข้อมูล...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const cfg = window.APP_CONFIG || {};
+    const SUPABASE_URL = cfg.SUPABASE_URL || "https://rowychqhqaelmuopvxlw.supabase.co";
+    const SUPABASE_ANON_KEY = cfg.SUPABASE_KEY || "";
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    let driverMap = {};
+
+    function redirectToLogin() {
+      const loginUrl = new URL("index.html", window.location.href);
+      const currentFile = window.location.pathname.split("/").pop() || "assign.html";
+      loginUrl.searchParams.set("next", currentFile);
+      window.location.replace(loginUrl.toString());
+    }
+
+    async function initPage() {
+      if (!SUPABASE_ANON_KEY) {
+        document.getElementById("userInfo").innerHTML =
+          '<span style="color:#dc2626;">ไม่พบ SUPABASE_KEY ใน config.js</span>';
+        return;
+      }
+
+      const { data: { session }, error: authErr } = await db.auth.getSession();
+      if (authErr || !session) {
+        redirectToLogin();
+        return;
+      }
+
+      const currentUid = session.user.id;
+
+      const { data: me, error: meErr } = await db
+        .from("TBL_POD_ALLOWED_USERS")
+        .select("email, remark, company, is_active")
+        .eq("user_uid", currentUid)
+        .single();
+
+      if (meErr || !me || !me.is_active || !["admin", "super"].includes(me.remark)) {
+        document.getElementById("userInfo").innerHTML =
+          '<span style="color:#dc2626;">บัญชีของคุณไม่มีสิทธิ์เข้าถึงหน้ามอบหมายงาน (ต้องเป็น Admin หรือ Super เท่านั้น)</span>';
+        return;
+      }
+
+      document.getElementById("userInfo").innerHTML = `
+        ผู้ใช้งาน: <strong>${me.email}</strong>
+        <span class="badge">${me.remark.toUpperCase()} | ${me.company.toUpperCase()}</span>
+      `;
+
+      document.getElementById("assignCard").style.display = "block";
+      document.getElementById("listCard").style.display = "block";
+
+      await loadDrivers(me.remark);
+      await loadAssignments();
+    }
+
+    async function loadDrivers(myRole) {
+      const { data: drivers, error } = await db
+        .from("TBL_POD_ALLOWED_USERS")
+        .select("user_uid, email, company")
+        .eq("remark", "driver")
+        .eq("is_active", true)
+        .order("company", { ascending: true })
+        .order("email", { ascending: true });
+
+      const select = document.getElementById("driverSelect");
+      if (error) {
+        select.innerHTML = '<option value="">โหลดรายชื่อคนขับไม่สำเร็จ</option>';
+        return;
+      }
+
+      driverMap = {};
+      select.innerHTML = '<option value="">-- เลือกคนขับรถ --</option>';
+
+      drivers.forEach((d) => {
+        driverMap[d.user_uid] = d.email;
+        const opt = document.createElement("option");
+        opt.value = d.user_uid;
+        opt.textContent = myRole === "super"
+          ? `[${d.company.toUpperCase()}] ${d.email}`
+          : d.email;
+        select.appendChild(opt);
+      });
+    }
+
+    async function loadAssignments() {
+      const { data, error } = await db
+        .from("TBL_TRIP_ASSIGNMENTS")
+        .select("trip_number, company, driver_uid, status, updated_at")
+        .order("updated_at", { ascending: false })
+        .limit(50);
+
+      const tbody = document.getElementById("assignmentTableBody");
+      if (error) {
+        tbody.innerHTML = `<tr><td colspan="5" style="color:#dc2626;">เกิดข้อผิดพลาด: ${error.message}</td></tr>`;
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5">ยังไม่มีรายการมอบหมายงาน</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = data.map((row) => {
+        const driverLabel = driverMap[row.driver_uid] || row.driver_uid;
+        const updatedText = new Date(row.updated_at).toLocaleString("th-TH");
+        return `
+          <tr>
+            <td><strong>${row.trip_number}</strong></td>
+            <td>${row.company.toUpperCase()}</td>
+            <td>${driverLabel}</td>
+            <td>${row.status}</td>
+            <td>${updatedText}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    document.getElementById("assignForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("submitBtn");
+      const msg = document.getElementById("statusMsg");
+      const tripNumber = document.getElementById("tripNumber").value.trim();
+      const driverUid = document.getElementById("driverSelect").value;
+
+      if (!tripNumber || !driverUid) return;
+
+      btn.disabled = true;
+      msg.className = "alert";
+      msg.textContent = "";
+
+      const { error } = await db
+        .from("TBL_TRIP_ASSIGNMENTS")
+        .upsert(
+          { trip_number: tripNumber, driver_uid: driverUid },
+          { onConflict: "trip_number" }
+        );
+
+      btn.disabled = false;
+
+      if (error) {
+        msg.className = "alert error";
+        msg.textContent = `บันทึกไม่สำเร็จ: ${error.message}`;
+        return;
+      }
+
+      msg.className = "alert success";
+      msg.textContent = `มอบหมาย Trip ${tripNumber} เรียบร้อยแล้ว`;
+      document.getElementById("tripNumber").value = "";
+      await loadAssignments();
+    });
+
+    initPage();
+  </script>
+</body>
+</html>
