@@ -3,18 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HP POD - นำเข้าข้อมูล Shipment Reference (Bulk Import)</title>
+  <title>HP POD - นำเข้าข้อมูล Shipment Reference (Bulk Upsert)</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="./config.js"></script>
   <style>
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body { background: #f4f6f9; margin: 0; padding: 24px; color: #1e293b; }
-    .container { max-width: 1200px; margin: 0 auto; }
+    .container { max-width: 1280px; margin: 0 auto; }
     .card { background: #fff; border-radius: 12px; padding: 24px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 20px; }
     h2 { margin: 0 0 12px; font-size: 1.35rem; color: #0f172a; }
     .badge { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; background: #e0f2fe; color: #0369a1; }
-    .form-group { margin-bottom: 16px; }
     label { display: block; font-size: 0.92rem; font-weight: 600; margin-bottom: 6px; color: #334155; }
     input[type="file"], select {
       width: 100%;
@@ -77,11 +76,11 @@
 
     .stats-grid {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 12px;
       margin: 16px 0;
     }
-    @media (max-width: 768px) {
+    @media (max-width: 900px) {
       .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     .stat-box {
@@ -114,7 +113,7 @@
       border: 1px solid #e2e8f0;
       border-radius: 8px;
       margin-top: 12px;
-      max-height: 440px;
+      max-height: 460px;
       overflow-y: auto;
     }
     table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
@@ -122,6 +121,8 @@
     th { background: #f8fafc; font-weight: 600; color: #334155; white-space: nowrap; position: sticky; top: 0; }
     tbody tr:hover { background: #f8fafc; }
     tbody tr.row-error { background: #fef2f2; }
+    tbody tr.row-delivered { background: #fffbeb; }
+    tbody tr.row-update { background: #f0f9ff; }
     .pill {
       display: inline-block;
       padding: 2px 8px;
@@ -132,7 +133,9 @@
       color: #334155;
     }
     .pill-err { background: #fee2e2; color: #991b1b; }
-    .pill-ok { background: #dcfce7; color: #166534; }
+    .pill-delivered { background: #fef3c7; color: #92400e; }
+    .pill-insert { background: #dcfce7; color: #166534; }
+    .pill-update { background: #e0f2fe; color: #0369a1; }
   </style>
 </head>
 <body>
@@ -141,7 +144,7 @@
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
         <div>
-          <h2>นำเข้าข้อมูล Shipment Reference (Bulk Import)</h2>
+          <h2>นำเข้าข้อมูล Shipment Reference (Bulk Upsert)</h2>
           <div id="userInfo" style="font-size: 0.95rem; color: #475569;">กำลังตรวจสอบสิทธิ์ผู้ใช้งาน...</div>
         </div>
         <a href="assign.html" class="btn btn-outline" style="text-decoration:none;">ไปหน้ามอบหมายงาน (Assign)</a>
@@ -152,7 +155,8 @@
     <div class="card" id="uploadCard" style="display:none;">
       <h2>1. เลือกไฟล์ CSV หรือ Excel (.xlsx / .xls)</h2>
       <p style="font-size: 0.9rem; color: #475569; margin: 0 0 14px;">
-        รองรับคอลัมน์ในตาราง <code>TBL_KN_HP_POD_SHIPREF</code> (เช่น <code>assignment_date</code>, <code>trip_number</code>, <code>destination</code>, <code>destination_remark</code>, <code>company</code> และคอลัมน์อื่นๆ ที่มีในตาราง)
+        Composite Key สำหรับเช็กซ้ำ: <code>assignment_date</code> + <code>trip_number</code> + <code>order_number</code> (และต้องระบุ <code>company</code>)<br />
+        หากรายการใดในฐานข้อมูลมี <code>stop_status = 'Y'</code> หรือ <code>destination_status = 'Y'</code> ระบบจะข้ามรายการนั้นอัตโนมัติเพื่อไม่เขียนทับงานที่จัดส่งแล้ว
       </p>
 
       <div id="dropzone" class="dropzone">
@@ -169,7 +173,7 @@
       <div id="parseMsg" class="alert"></div>
     </div>
 
-    <!-- ส่วนตรวจสอบและยืนยัน Bulk Insert -->
+    <!-- ส่วนตรวจสอบและยืนยัน Bulk Upsert -->
     <div class="card" id="previewCard" style="display:none;">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
         <h2>2. ตรวจสอบข้อมูลก่อนบันทึก (Preview)</h2>
@@ -180,26 +184,30 @@
             <option value="300" selected>300 แถว/รอบ</option>
             <option value="500">500 แถว/รอบ</option>
           </select>
-          <button type="button" id="importBtn" class="btn btn-success">ยืนยัน Bulk Insert ลงฐานข้อมูล</button>
+          <button type="button" id="importBtn" class="btn btn-success">ยืนยัน Bulk Upsert ลงฐานข้อมูล</button>
         </div>
       </div>
 
       <div class="stats-grid">
         <div class="stat-box">
-          <div class="stat-label">จำนวนแถวทั้งหมดในไฟล์</div>
+          <div class="stat-label">ทั้งหมดในไฟล์</div>
           <div class="stat-value" id="statTotal">0</div>
         </div>
         <div class="stat-box">
-          <div class="stat-label">แถวที่พร้อมนำเข้า</div>
-          <div class="stat-value" id="statValid" style="color:#16a34a;">0</div>
+          <div class="stat-label">เพิ่มใหม่ (Insert)</div>
+          <div class="stat-value" id="statInsert" style="color:#16a34a;">0</div>
         </div>
         <div class="stat-box">
-          <div class="stat-label">แถวที่ไม่สมบูรณ์ (ข้าม)</div>
+          <div class="stat-label">อัปเดตทับ (Update)</div>
+          <div class="stat-value" id="statUpdate" style="color:#0284c7;">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">ส่งเสร็จแล้ว (ข้าม)</div>
+          <div class="stat-value" id="statDelivered" style="color:#d97706;">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">ข้อมูลไม่สมบูรณ์/ซ้ำในไฟล์ (ข้าม)</div>
           <div class="stat-value" id="statInvalid" style="color:#dc2626;">0</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">จำนวน Trip ไม่ซ้ำ</div>
-          <div class="stat-value" id="statUniqueTrips" style="color:#0284c7;">0</div>
         </div>
       </div>
 
@@ -229,8 +237,7 @@
     let previewRecords = [];
     let detectedColumns = [];
 
-    // คอลัมน์มาตรฐานที่รู้จัก (หากใน Excel/CSV มีคอลัมน์ชื่อตรงกับ DB อื่นๆ ระบบจะส่งเข้าไปด้วยอัตโนมัติ)
-    const REQUIRED_COLUMNS = ["assignment_date", "trip_number", "company"];
+    const COMPOSITE_KEYS = ["assignment_date", "trip_number", "order_number"];
 
     function redirectToLogin() {
       const loginUrl = new URL("index.html", window.location.href);
@@ -249,49 +256,65 @@
         .replace(/'/g, "&#039;");
     }
 
+    function makeCompositeKey(assignmentDate, tripNumber, orderNumber) {
+      return `${String(assignmentDate || "").trim()}||${String(tripNumber || "").trim()}||${String(orderNumber || "").trim()}`;
+    }
+
     async function initPage() {
-      if (!SUPABASE_ANON_KEY) {
-        document.getElementById("userInfo").innerHTML =
-          '<span style="color:#dc2626;">ไม่พบ SUPABASE_KEY ใน config.js</span>';
-        return;
+      const userInfoEl = document.getElementById("userInfo");
+      try {
+        if (!SUPABASE_ANON_KEY) {
+          userInfoEl.innerHTML =
+            '<span style="color:#dc2626;">ไม่พบ SUPABASE_KEY ใน config.js</span>';
+          return;
+        }
+
+        const { data: { session }, error: authErr } = await db.auth.getSession();
+        if (authErr) {
+          userInfoEl.innerHTML =
+            `<span style="color:#dc2626;">ตรวจสอบ Session ล้มเหลว: ${escapeHtml(authErr.message)}</span>`;
+          return;
+        }
+        if (!session) {
+          redirectToLogin();
+          return;
+        }
+
+        const currentUid = session.user.id;
+        const { data: me, error: meErr } = await db
+          .from("TBL_POD_ALLOWED_USERS")
+          .select("email, remark, company, is_active")
+          .eq("user_uid", currentUid)
+          .single();
+
+        if (meErr || !me || !me.is_active || me.remark !== "super") {
+          userInfoEl.innerHTML =
+            '<span style="color:#dc2626;">บัญชีของคุณไม่มีสิทธิ์เข้าถึงหน้า Import ข้อมูล (ต้องเป็น Super เท่านั้น)</span>';
+          return;
+        }
+
+        currentUser = me;
+        userInfoEl.innerHTML = `
+          ผู้ใช้งาน: <strong>${escapeHtml(me.email)}</strong>
+          <span class="badge">${escapeHtml(me.remark.toUpperCase())} | ${escapeHtml((me.company || "").toUpperCase())}</span>
+        `;
+        document.getElementById("uploadCard").style.display = "block";
+      } catch (err) {
+        userInfoEl.innerHTML =
+          `<span style="color:#dc2626;">เกิดข้อผิดพลาดระหว่างตรวจสอบสิทธิ์: ${escapeHtml(err.message || err)}</span>`;
       }
-
-      const { data: { session }, error: authErr } = await db.auth.getSession();
-      if (authErr || !session) {
-        redirectToLogin();
-        return;
-      }
-
-      const currentUid = session.user.id;
-      const { data: me, error: meErr } = await db
-        .from("TBL_POD_ALLOWED_USERS")
-        .select("email, remark, company, is_active")
-        .eq("user_uid", currentUid)
-        .single();
-
-      if (meErr || !me || !me.is_active || !["admin", "super"].includes(me.remark)) {
-        document.getElementById("userInfo").innerHTML =
-          '<span style="color:#dc2626;">บัญชีของคุณไม่มีสิทธิ์เข้าถึงหน้า Import ข้อมูล (ต้องเป็น Admin หรือ Super เท่านั้น)</span>';
-        return;
-      }
-
-      currentUser = me;
-      document.getElementById("userInfo").innerHTML = `
-        ผู้ใช้งาน: <strong>${escapeHtml(me.email)}</strong>
-        <span class="badge">${escapeHtml(me.remark.toUpperCase())} | ${escapeHtml((me.company || "").toUpperCase())}</span>
-      `;
-      document.getElementById("uploadCard").style.display = "block";
     }
 
     // ดาวน์โหลดไฟล์ CSV ตัวอย่าง
     document.getElementById("downloadTemplateBtn").addEventListener("click", () => {
       const defaultCompany = currentUser?.company ? currentUser.company.trim().toUpperCase() : "BLUE";
       const csvLines = [
-        "assignment_date,trip_number,destination,destination_remark,company",
-        `2026-12-03,2026120301,Bangkok Hub,ส่งช่วงเช้า,${defaultCompany}`,
-        `2026-12-03,2026120302,Chonburi DC,ติดต่อคุณสมชาย,${defaultCompany}`
+        "assignment_date,trip_number,order_number,destination,destination_remark,company",
+        `20261203,2026120301,SG20261203A,Bangkok Hub,ส่งช่วงเช้า,${defaultCompany}`,
+        `20261203,2026120301,SG20261203B,Chonburi DC,ติดต่อคุณสมชาย,${defaultCompany}`
       ];
-      const blob = new Blob(["\uFEFF" + csvLines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const blob = new Blob(["﻿" + csvLines.join("
+")], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -352,10 +375,9 @@
       document.getElementById("progressWrap").style.display = "none";
 
       const reader = new FileReader();
-      reader.onload = (evt) => {
+      reader.onload = async (evt) => {
         try {
           const data = new Uint8Array(evt.target.result);
-          // raw: false เพื่อให้อ่านวันที่/เลข Trip เป็นข้อความตรงตามที่แสดง ไม่โดนแปลงเป็นเลขทศนิยมหรือ serial date
           const workbook = XLSX.read(data, { type: "array", raw: false });
           const firstSheetName = workbook.SheetNames[0];
           const worksheet = workbook.Sheets[firstSheetName];
@@ -368,21 +390,64 @@
             return;
           }
 
-          processParsedRows(rawJson, file.name);
+          parseMsg.className = "alert info";
+          parseMsg.textContent = "กำลังตรวจสอบข้อมูลซ้ำและสถานะการจัดส่งในฐานข้อมูล...";
+          await processParsedRows(rawJson, file.name);
         } catch (err) {
           parseMsg.className = "alert error";
-          parseMsg.textContent = `อ่านไฟล์ไม่สำเร็จ: ${err.message}`;
+          parseMsg.textContent = `อ่านหรือตรวจสอบไฟล์ไม่สำเร็จ: ${err.message}`;
           document.getElementById("previewCard").style.display = "none";
         }
       };
       reader.readAsArrayBuffer(file);
     }
 
-    function processParsedRows(rawJson, fileName) {
+    // ดึงข้อมูลเดิมจาก Supabase ตาม assignment_date ที่พบในไฟล์ เพื่อเช็ก Composite Key และ stop_status / destination_status
+    async function fetchExistingShiprefMap(assignmentDates) {
+      const existingMap = new Map();
+      const uniqueDates = Array.from(new Set(assignmentDates.filter(Boolean)));
+      if (uniqueDates.length === 0) return existingMap;
+
+      const DATE_BATCH = 50;
+      const PAGE_SIZE = 1000;
+
+      for (let i = 0; i < uniqueDates.length; i += DATE_BATCH) {
+        const dateChunk = uniqueDates.slice(i, i + DATE_BATCH);
+        let from = 0;
+
+        while (true) {
+          const { data, error } = await db
+            .from("TBL_KN_HP_POD_SHIPREF")
+            .select("assignment_date, trip_number, order_number, stop_status, destination_status")
+            .in("assignment_date", dateChunk)
+            .range(from, from + PAGE_SIZE - 1);
+
+          if (error) {
+            throw new Error(`ไม่สามารถตรวจสอบข้อมูลเดิมในฐานข้อมูลได้: ${error.message}`);
+          }
+
+          if (!data || data.length === 0) break;
+
+          data.forEach((row) => {
+            const key = makeCompositeKey(row.assignment_date, row.trip_number, row.order_number);
+            existingMap.set(key, {
+              stop_status: String(row.stop_status || "").trim().toUpperCase(),
+              destination_status: String(row.destination_status || "").trim().toUpperCase()
+            });
+          });
+
+          if (data.length < PAGE_SIZE) break;
+          from += PAGE_SIZE;
+        }
+      }
+
+      return existingMap;
+    }
+
+    async function processParsedRows(rawJson, fileName) {
       const parseMsg = document.getElementById("parseMsg");
       const colSet = new Set();
 
-      // รวบรวมชื่อหัวคอลัมน์ทั้งหมดที่ normalize แล้ว (ตัดคอลัมน์ว่างหรือ __EMPTY ออก)
       rawJson.forEach((row) => {
         Object.keys(row).forEach((k) => {
           const norm = normalizeHeader(k);
@@ -394,11 +459,10 @@
 
       detectedColumns = Array.from(colSet);
 
-      // ตรวจสอบว่ามีคอลัมน์บังคับครบหรือไม่ (company หากไม่มีในไฟล์ จะเติมจาก me.company ให้ถ้าไม่ใช่ super)
-      const missingCols = ["assignment_date", "trip_number"].filter((c) => !colSet.has(c));
+      const missingCols = COMPOSITE_KEYS.filter((c) => !colSet.has(c));
       if (missingCols.length > 0) {
         parseMsg.className = "alert error";
-        parseMsg.textContent = `หัวคอลัมน์ในไฟล์ไม่ครบถ้วน ขาดคอลัมน์: ${missingCols.join(", ")}`;
+        parseMsg.textContent = `หัวคอลัมน์ในไฟล์ไม่ครบถ้วน ขาดคอลัมน์สำคัญสำหรับ Composite Key: ${missingCols.join(", ")}`;
         document.getElementById("previewCard").style.display = "none";
         return;
       }
@@ -407,13 +471,11 @@
         detectedColumns.push("company");
       }
 
-      validRows = [];
-      previewRecords = [];
-      const uniqueTrips = new Set();
-      let invalidCount = 0;
-
       const userCompanyUpper = currentUser?.company ? currentUser.company.trim().toUpperCase() : "";
-      const isSuper = currentUser?.remark === "super";
+
+      // รอบแรก: ทำความสะอาดข้อมูลและรวบรวม assignment_date เพื่อไปดึงข้อมูลเดิมจาก DB
+      const prelimRows = [];
+      const allDates = [];
 
       rawJson.forEach((rawRow, idx) => {
         const cleanObj = {};
@@ -427,37 +489,115 @@
           cleanObj[normKey] = val === "" ? null : val;
         });
 
-        // ข้ามแถวที่ว่างเปล่าทั้งแถว
         if (!hasAnyData) return;
 
-        // บังคับ company เป็นตัวพิมพ์ใหญ่ และถ้าในไฟล์ไม่ได้ระบุให้ใช้บริษัทของผู้ล็อกอิน
-        let rowCompany = cleanObj.company ? cleanObj.company.toUpperCase() : userCompanyUpper;
+        // ตัด id ออกหากมีติดมาในไฟล์ เพื่อให้ DB จัดการ sequence เองตอน insert
+        delete cleanObj.id;
+
+        const rowCompany = cleanObj.company ? cleanObj.company.toUpperCase() : userCompanyUpper;
         cleanObj.company = rowCompany || null;
 
+        if (cleanObj.assignment_date) {
+          allDates.push(cleanObj.assignment_date);
+        }
+
+        prelimRows.push({ rowNum: idx + 2, data: cleanObj });
+      });
+
+      // ดึงข้อมูลเดิมในฐานข้อมูลมาเทียบ Composite Key และสถานะการจัดส่ง
+      const existingMap = await fetchExistingShiprefMap(allDates);
+
+      validRows = [];
+      previewRecords = [];
+      const seenKeysInFile = new Set();
+
+      let insertCount = 0;
+      let updateCount = 0;
+      let deliveredSkipCount = 0;
+      let invalidCount = 0;
+
+      prelimRows.forEach(({ rowNum, data: cleanObj }) => {
         const errors = [];
         if (!cleanObj.assignment_date) errors.push("ไม่มี assignment_date");
         if (!cleanObj.trip_number) errors.push("ไม่มี trip_number");
+        if (!cleanObj.order_number) errors.push("ไม่มี order_number");
         if (!cleanObj.company) errors.push("ไม่มี company");
 
-        // หากเป็น admin ห้ามนำเข้าข้อมูลข้ามบริษัทตนเอง
-        if (!isSuper && userCompanyUpper && cleanObj.company && cleanObj.company !== userCompanyUpper) {
-          errors.push(`company (${cleanObj.company}) ไม่ตรงกับสิทธิ์ (${userCompanyUpper})`);
+        if (errors.length > 0) {
+          invalidCount++;
+          previewRecords.push({
+            rowNum,
+            data: cleanObj,
+            statusType: "error",
+            reason: errors.join(", ")
+          });
+          return;
         }
 
-        if (errors.length === 0) {
-          validRows.push(cleanObj);
-          uniqueTrips.add(cleanObj.trip_number);
-          previewRecords.push({ rowNum: idx + 2, data: cleanObj, valid: true, reason: "พร้อมนำเข้า" });
-        } else {
+        const compKey = makeCompositeKey(
+          cleanObj.assignment_date,
+          cleanObj.trip_number,
+          cleanObj.order_number
+        );
+
+        // ป้องกัน Composite Key ซ้ำกันเองภายในไฟล์เดียวกัน (ซึ่งจะทำให้ PostgreSQL ON CONFLICT พังใน batch เดียวกัน)
+        if (seenKeysInFile.has(compKey)) {
           invalidCount++;
-          previewRecords.push({ rowNum: idx + 2, data: cleanObj, valid: false, reason: errors.join(", ") });
+          previewRecords.push({
+            rowNum,
+            data: cleanObj,
+            statusType: "error",
+            reason: "ข้อมูล Composite Key ซ้ำภายในไฟล์เดียวกัน (ข้าม)"
+          });
+          return;
+        }
+        seenKeysInFile.add(compKey);
+
+        const existing = existingMap.get(compKey);
+        if (existing) {
+          // เช็กเงื่อนไขงานที่จัดส่งแล้ว: stop_status = 'Y' หรือ destination_status = 'Y'
+          if (existing.stop_status === "Y" || existing.destination_status === "Y") {
+            const flags = [];
+            if (existing.stop_status === "Y") flags.push("stop_status=Y");
+            if (existing.destination_status === "Y") flags.push("destination_status=Y");
+
+            deliveredSkipCount++;
+            previewRecords.push({
+              rowNum,
+              data: cleanObj,
+              statusType: "delivered",
+              reason: `จัดส่งแล้ว (${flags.join(", ")}) - ข้ามไม่ทับข้อมูล`
+            });
+            return;
+          }
+
+          // มีข้อมูลเดิมในระบบ แต่ยังไม่จัดส่ง -> Upsert (Update)
+          updateCount++;
+          validRows.push(cleanObj);
+          previewRecords.push({
+            rowNum,
+            data: cleanObj,
+            statusType: "update",
+            reason: "พบข้อมูลเดิม (ยังไม่ส่ง) - อัปเดตทับ (Update)"
+          });
+        } else {
+          // ยังไม่มีข้อมูลในระบบ -> Upsert (Insert)
+          insertCount++;
+          validRows.push(cleanObj);
+          previewRecords.push({
+            rowNum,
+            data: cleanObj,
+            statusType: "insert",
+            reason: "รายการใหม่ - เพิ่มข้อมูล (Insert)"
+          });
         }
       });
 
       document.getElementById("statTotal").textContent = previewRecords.length.toLocaleString();
-      document.getElementById("statValid").textContent = validRows.length.toLocaleString();
+      document.getElementById("statInsert").textContent = insertCount.toLocaleString();
+      document.getElementById("statUpdate").textContent = updateCount.toLocaleString();
+      document.getElementById("statDelivered").textContent = deliveredSkipCount.toLocaleString();
       document.getElementById("statInvalid").textContent = invalidCount.toLocaleString();
-      document.getElementById("statUniqueTrips").textContent = uniqueTrips.size.toLocaleString();
 
       renderPreviewTable();
 
@@ -465,12 +605,12 @@
       document.getElementById("clearBtn").style.display = "inline-block";
       document.getElementById("importBtn").disabled = validRows.length === 0;
 
-      if (invalidCount > 0) {
+      if (deliveredSkipCount > 0 || invalidCount > 0) {
         parseMsg.className = "alert warning";
-        parseMsg.textContent = `อ่านไฟล์ "${fileName}" สำเร็จ พบข้อมูลไม่สมบูรณ์ ${invalidCount} แถว (ระบบจะนำเข้าเฉพาะ ${validRows.length} แถวที่ถูกต้อง)`;
+        parseMsg.textContent = `อ่านไฟล์ "${fileName}" สำเร็จ: พร้อมนำเข้า ${validRows.length.toLocaleString()} แถว (เพิ่มใหม่ ${insertCount.toLocaleString()}, อัปเดต ${updateCount.toLocaleString()}) | ข้ามงานที่ส่งเสร็จแล้ว ${deliveredSkipCount.toLocaleString()} แถว และไม่สมบูรณ์/ซ้ำ ${invalidCount.toLocaleString()} แถว`;
       } else {
         parseMsg.className = "alert info";
-        parseMsg.textContent = `อ่านไฟล์ "${fileName}" สำเร็จ พร้อมนำเข้าทั้งหมด ${validRows.length} แถว`;
+        parseMsg.textContent = `อ่านไฟล์ "${fileName}" สำเร็จ: พร้อมนำเข้าทั้งหมด ${validRows.length.toLocaleString()} แถว (เพิ่มใหม่ ${insertCount.toLocaleString()}, อัปเดต ${updateCount.toLocaleString()})`;
       }
     }
 
@@ -479,31 +619,43 @@
       const tbody = document.getElementById("previewBody");
       const note = document.getElementById("previewNote");
 
-      const displayCols = detectedColumns;
+      // จัดเรียงให้คอลัมน์ Composite Key และ company ขึ้นก่อน เพื่อให้อ่านง่าย
+      const priorityCols = ["assignment_date", "trip_number", "order_number", "company"];
+      const otherCols = detectedColumns.filter((c) => !priorityCols.includes(c));
+      const displayCols = [...priorityCols.filter((c) => detectedColumns.includes(c)), ...otherCols];
+
       thead.innerHTML = `
         <tr>
           <th>แถวไฟล์</th>
-          <th>สถานะ</th>
+          <th>สถานะการนำเข้า</th>
           ${displayCols.map((c) => `<th>${escapeHtml(c)}</th>`).join("")}
         </tr>
       `;
 
-      // แสดงตัวอย่างสูงสุด 200 แถวแรกเพื่อไม่ให้หน้าเว็บหน่วงกรณีไฟล์มีหลายพันแถว
-      const maxPreview = 200;
+      const maxPreview = 250;
       const slice = previewRecords.slice(0, maxPreview);
       note.textContent = previewRecords.length > maxPreview
         ? `แสดงตัวอย่าง ${maxPreview} แถวแรกจากทั้งหมด ${previewRecords.length.toLocaleString()} แถว`
         : `แสดงทั้งหมด ${previewRecords.length.toLocaleString()} แถว`;
 
       tbody.innerHTML = slice.map((item) => {
-        const statusBadge = item.valid
-          ? `<span class="pill pill-ok">${escapeHtml(item.reason)}</span>`
-          : `<span class="pill pill-err">${escapeHtml(item.reason)}</span>`;
+        let rowClass = "";
+        let pillClass = "pill-insert";
+        if (item.statusType === "error") {
+          rowClass = "row-error";
+          pillClass = "pill-err";
+        } else if (item.statusType === "delivered") {
+          rowClass = "row-delivered";
+          pillClass = "pill-delivered";
+        } else if (item.statusType === "update") {
+          rowClass = "row-update";
+          pillClass = "pill-update";
+        }
 
         return `
-          <tr class="${item.valid ? "" : "row-error"}">
+          <tr class="${rowClass}">
             <td>${item.rowNum}</td>
-            <td style="white-space:nowrap;">${statusBadge}</td>
+            <td style="white-space:nowrap;"><span class="pill ${pillClass}">${escapeHtml(item.reason)}</span></td>
             ${displayCols.map((c) => `<td>${escapeHtml(item.data[c] ?? "")}</td>`).join("")}
           </tr>
         `;
@@ -520,13 +672,13 @@
       const chunkSize = parseInt(document.getElementById("chunkSizeSelect").value, 10) || 300;
 
       btn.disabled = true;
-      btn.textContent = "กำลังนำเข้าข้อมูล...";
+      btn.textContent = "กำลัง Upsert ข้อมูล...";
       importMsg.className = "alert info";
       importMsg.textContent = `กำลังเริ่มส่งข้อมูลจำนวน ${validRows.length.toLocaleString()} แถว...`;
       progressWrap.style.display = "block";
       progressBar.style.width = "0%";
 
-      let insertedCount = 0;
+      let processedCount = 0;
 
       try {
         for (let i = 0; i < validRows.length; i += chunkSize) {
@@ -534,26 +686,28 @@
 
           const { error } = await db
             .from("TBL_KN_HP_POD_SHIPREF")
-            .insert(chunk);
+            .upsert(chunk, {
+              onConflict: "trip_number,order_number,assignment_date"
+            });
 
           if (error) {
             throw new Error(`เกิดข้อผิดพลาดที่ชุดข้อมูลแถวที่ ${i + 1} - ${i + chunk.length}: ${error.message}`);
           }
 
-          insertedCount += chunk.length;
-          const pct = Math.round((insertedCount / validRows.length) * 100);
+          processedCount += chunk.length;
+          const pct = Math.round((processedCount / validRows.length) * 100);
           progressBar.style.width = `${pct}%`;
-          importMsg.textContent = `กำลังนำเข้า... ${insertedCount.toLocaleString()} / ${validRows.length.toLocaleString()} แถว (${pct}%)`;
+          importMsg.textContent = `กำลัง Upsert... ${processedCount.toLocaleString()} / ${validRows.length.toLocaleString()} แถว (${pct}%)`;
         }
 
         importMsg.className = "alert success";
-        importMsg.textContent = `นำเข้าข้อมูลสำเร็จทั้งหมด ${insertedCount.toLocaleString()} แถว เข้าสู่ตาราง TBL_KN_HP_POD_SHIPREF เรียบร้อยแล้ว`;
+        importMsg.textContent = `บันทึกข้อมูลแบบ Upsert สำเร็จทั้งหมด ${processedCount.toLocaleString()} แถว เข้าสู่ตาราง TBL_KN_HP_POD_SHIPREF เรียบร้อยแล้ว`;
       } catch (err) {
         importMsg.className = "alert error";
-        importMsg.textContent = `นำเข้าไม่สำเร็จ (บันทึกไปแล้ว ${insertedCount.toLocaleString()} แถว): ${err.message}`;
+        importMsg.textContent = `นำเข้าไม่สำเร็จ (บันทึกไปแล้ว ${processedCount.toLocaleString()} แถว): ${err.message}`;
       } finally {
         btn.disabled = false;
-        btn.textContent = "ยืนยัน Bulk Insert ลงฐานข้อมูล";
+        btn.textContent = "ยืนยัน Bulk Upsert ลงฐานข้อมูล";
       }
     });
 
