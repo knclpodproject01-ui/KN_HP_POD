@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HP POD - นำเข้าข้อมูล Shipment Reference (Bulk Import)</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="./config.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: #f4f6f9; margin: 0; padding: 24px; color: #1e293b; }
+    .container { max-width: 1200px; margin: 0 auto; }
+    .card { background: #fff; border-radius: 12px; padding: 24px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 20px; }
+    h2 { margin: 0 0 12px; font-size: 1.35rem; color: #0f172a; }
+    .badge { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; background: #e0f2fe; color: #0369a1; }
+    .form-group { margin-bottom: 16px; }
+    label { display: block; font-size: 0.92rem; font-weight: 600; margin-bottom: 6px; color: #334155; }
+    input[type="file"], select {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 0.98rem;
+      background: #fff;
+    }
+    .dropzone {
+      border: 2px dashed #94a3b8;
+      border-radius: 10px;
+      padding: 28px 20px;
+      text-align: center;
+      background: #f8fafc;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: #0284c7;
+      background: #f0f9ff;
+    }
+    .dropzone p { margin: 6px 0; color: #475569; font-size: 0.95rem; }
+    .dropzone strong { color: #0f172a; }
+    .toolbar {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-top: 16px;
+    }
+    .btn {
+      padding: 11px 20px;
+      background: #0284c7;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.98rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn:hover:not(:disabled) { background: #0369a1; }
+    .btn:disabled { background: #94a3b8; cursor: not-allowed; }
+    .btn-outline {
+      background: #fff;
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
+    }
+    .btn-outline:hover:not(:disabled) { background: #f1f5f9; }
+    .btn-success {
+      background: #16a34a;
+    }
+    .btn-success:hover:not(:disabled) { background: #15803d; }
+    .alert { padding: 12px 14px; border-radius: 8px; margin-top: 14px; font-size: 0.95rem; display: none; }
+    .alert.success { background: #dcfce7; color: #166534; display: block; }
+    .alert.error { background: #fee2e2; color: #991b1b; display: block; }
+    .alert.info { background: #e0f2fe; color: #075985; display: block; }
+    .alert.warning { background: #fef3c7; color: #92400e; display: block; }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin: 16px 0;
+    }
+    @media (max-width: 768px) {
+      .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .stat-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .stat-label { font-size: 0.82rem; color: #64748b; margin-bottom: 4px; }
+    .stat-value { font-size: 1.25rem; font-weight: 700; color: #0f172a; }
+
+    .progress-wrap {
+      width: 100%;
+      background: #e2e8f0;
+      border-radius: 999px;
+      height: 12px;
+      overflow: hidden;
+      margin-top: 14px;
+      display: none;
+    }
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: #0284c7;
+      transition: width 0.2s;
+    }
+
+    .table-wrapper {
+      overflow-x: auto;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      margin-top: 12px;
+      max-height: 440px;
+      overflow-y: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e2e8f0; vertical-align: middle; }
+    th { background: #f8fafc; font-weight: 600; color: #334155; white-space: nowrap; position: sticky; top: 0; }
+    tbody tr:hover { background: #f8fafc; }
+    tbody tr.row-error { background: #fef2f2; }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      background: #f1f5f9;
+      color: #334155;
+    }
+    .pill-err { background: #fee2e2; color: #991b1b; }
+    .pill-ok { background: #dcfce7; color: #166534; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- ส่วนหัวแสดงข้อมูลผู้ล็อกอิน -->
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <div>
+          <h2>นำเข้าข้อมูล Shipment Reference (Bulk Import)</h2>
+          <div id="userInfo" style="font-size: 0.95rem; color: #475569;">กำลังตรวจสอบสิทธิ์ผู้ใช้งาน...</div>
+        </div>
+        <a href="assign.html" class="btn btn-outline" style="text-decoration:none;">ไปหน้ามอบหมายงาน (Assign)</a>
+      </div>
+    </div>
+
+    <!-- ส่วนอัปโหลดไฟล์ -->
+    <div class="card" id="uploadCard" style="display:none;">
+      <h2>1. เลือกไฟล์ CSV หรือ Excel (.xlsx / .xls)</h2>
+      <p style="font-size: 0.9rem; color: #475569; margin: 0 0 14px;">
+        รองรับคอลัมน์ในตาราง <code>TBL_KN_HP_POD_SHIPREF</code> (เช่น <code>assignment_date</code>, <code>trip_number</code>, <code>destination</code>, <code>destination_remark</code>, <code>company</code> และคอลัมน์อื่นๆ ที่มีในตาราง)
+      </p>
+
+      <div id="dropzone" class="dropzone">
+        <strong>คลิกเพื่อเลือกไฟล์ หรือลากไฟล์มาวางที่นี่</strong>
+        <p>รองรับไฟล์ .xlsx, .xls, .csv (ระบบจะอ่านชีตแรกอัตโนมัติ)</p>
+        <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" style="display:none;" />
+      </div>
+
+      <div class="toolbar">
+        <button type="button" id="downloadTemplateBtn" class="btn btn-outline">ดาวน์โหลดไฟล์ตัวอย่าง (.csv)</button>
+        <button type="button" id="clearBtn" class="btn btn-outline" style="display:none;">ล้างข้อมูลที่เลือก</button>
+      </div>
+
+      <div id="parseMsg" class="alert"></div>
+    </div>
+
+    <!-- ส่วนตรวจสอบและยืนยัน Bulk Insert -->
+    <div class="card" id="previewCard" style="display:none;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <h2>2. ตรวจสอบข้อมูลก่อนบันทึก (Preview)</h2>
+        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+          <label for="chunkSizeSelect" style="margin:0; font-size:0.88rem;">ขนาดต่อรอบ (Batch):</label>
+          <select id="chunkSizeSelect" style="width:auto; padding:6px 10px; font-size:0.9rem;">
+            <option value="200">200 แถว/รอบ</option>
+            <option value="300" selected>300 แถว/รอบ</option>
+            <option value="500">500 แถว/รอบ</option>
+          </select>
+          <button type="button" id="importBtn" class="btn btn-success">ยืนยัน Bulk Insert ลงฐานข้อมูล</button>
+        </div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-label">จำนวนแถวทั้งหมดในไฟล์</div>
+          <div class="stat-value" id="statTotal">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">แถวที่พร้อมนำเข้า</div>
+          <div class="stat-value" id="statValid" style="color:#16a34a;">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">แถวที่ไม่สมบูรณ์ (ข้าม)</div>
+          <div class="stat-value" id="statInvalid" style="color:#dc2626;">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">จำนวน Trip ไม่ซ้ำ</div>
+          <div class="stat-value" id="statUniqueTrips" style="color:#0284c7;">0</div>
+        </div>
+      </div>
+
+      <div class="progress-wrap" id="progressWrap">
+        <div class="progress-bar" id="progressBar"></div>
+      </div>
+      <div id="importMsg" class="alert"></div>
+
+      <div style="font-size:0.85rem; color:#64748b; margin-top:12px;" id="previewNote"></div>
+      <div class="table-wrapper">
+        <table>
+          <thead id="previewHead"></thead>
+          <tbody id="previewBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const cfg = window.APP_CONFIG || {};
+    const SUPABASE_URL = cfg.SUPABASE_URL || "https://rowychqhqaelmuopvxlw.supabase.co";
+    const SUPABASE_ANON_KEY = cfg.SUPABASE_KEY || "";
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    let currentUser = null;
+    let validRows = [];
+    let previewRecords = [];
+    let detectedColumns = [];
+
+    // คอลัมน์มาตรฐานที่รู้จัก (หากใน Excel/CSV มีคอลัมน์ชื่อตรงกับ DB อื่นๆ ระบบจะส่งเข้าไปด้วยอัตโนมัติ)
+    const REQUIRED_COLUMNS = ["assignment_date", "trip_number", "company"];
+
+    function redirectToLogin() {
+      const loginUrl = new URL("index.html", window.location.href);
+      const currentFile = window.location.pathname.split("/").pop() || "import_shipref.html";
+      loginUrl.searchParams.set("next", currentFile);
+      window.location.replace(loginUrl.toString());
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    async function initPage() {
+      if (!SUPABASE_ANON_KEY) {
+        document.getElementById("userInfo").innerHTML =
+          '<span style="color:#dc2626;">ไม่พบ SUPABASE_KEY ใน config.js</span>';
+        return;
+      }
+
+      const { data: { session }, error: authErr } = await db.auth.getSession();
+      if (authErr || !session) {
+        redirectToLogin();
+        return;
+      }
+
+      const currentUid = session.user.id;
+      const { data: me, error: meErr } = await db
+        .from("TBL_POD_ALLOWED_USERS")
+        .select("email, remark, company, is_active")
+        .eq("user_uid", currentUid)
+        .single();
+
+      if (meErr || !me || !me.is_active || !["admin", "super"].includes(me.remark)) {
+        document.getElementById("userInfo").innerHTML =
+          '<span style="color:#dc2626;">บัญชีของคุณไม่มีสิทธิ์เข้าถึงหน้า Import ข้อมูล (ต้องเป็น Admin หรือ Super เท่านั้น)</span>';
+        return;
+      }
+
+      currentUser = me;
+      document.getElementById("userInfo").innerHTML = `
+        ผู้ใช้งาน: <strong>${escapeHtml(me.email)}</strong>
+        <span class="badge">${escapeHtml(me.remark.toUpperCase())} | ${escapeHtml((me.company || "").toUpperCase())}</span>
+      `;
+      document.getElementById("uploadCard").style.display = "block";
+    }
+
+    // ดาวน์โหลดไฟล์ CSV ตัวอย่าง
+    document.getElementById("downloadTemplateBtn").addEventListener("click", () => {
+      const defaultCompany = currentUser?.company ? currentUser.company.trim().toUpperCase() : "BLUE";
+      const csvLines = [
+        "assignment_date,trip_number,destination,destination_remark,company",
+        `2026-12-03,2026120301,Bangkok Hub,ส่งช่วงเช้า,${defaultCompany}`,
+        `2026-12-03,2026120302,Chonburi DC,ติดต่อคุณสมชาย,${defaultCompany}`
+      ];
+      const blob = new Blob(["﻿" + csvLines.join("
+")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "template_TBL_KN_HP_POD_SHIPREF.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    // จัดการ Drag & Drop และเลือกไฟล์
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        handleFile(e.dataTransfer.files[0]);
+      }
+    });
+    fileInput.addEventListener("change", (e) => {
+      if (e.target.files && e.target.files.length > 0) {
+        handleFile(e.target.files[0]);
+      }
+    });
+
+    document.getElementById("clearBtn").addEventListener("click", () => {
+      fileInput.value = "";
+      validRows = [];
+      previewRecords = [];
+      detectedColumns = [];
+      document.getElementById("previewCard").style.display = "none";
+      document.getElementById("clearBtn").style.display = "none";
+      document.getElementById("parseMsg").className = "alert";
+      document.getElementById("importMsg").className = "alert";
+      document.getElementById("progressWrap").style.display = "none";
+    });
+
+    function normalizeHeader(h) {
+      return String(h || "").trim().toLowerCase().replace(/\s+/g, "_");
+    }
+
+    function cleanCellValue(val) {
+      if (val === null || val === undefined) return "";
+      return String(val).trim();
+    }
+
+    function handleFile(file) {
+      const parseMsg = document.getElementById("parseMsg");
+      const importMsg = document.getElementById("importMsg");
+      parseMsg.className = "alert";
+      importMsg.className = "alert";
+      document.getElementById("progressWrap").style.display = "none";
+
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        try {
+          const data = new Uint8Array(evt.target.result);
+          // raw: false เพื่อให้อ่านวันที่/เลข Trip เป็นข้อความตรงตามที่แสดง ไม่โดนแปลงเป็นเลขทศนิยมหรือ serial date
+          const workbook = XLSX.read(data, { type: "array", raw: false });
+          const firstSheetName = workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[firstSheetName];
+          const rawJson = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+
+          if (!rawJson || rawJson.length === 0) {
+            parseMsg.className = "alert error";
+            parseMsg.textContent = "ไม่พบข้อมูลในไฟล์ที่เลือก กรุณาตรวจสอบไฟล์อีกครั้ง";
+            document.getElementById("previewCard").style.display = "none";
+            return;
+          }
+
+          processParsedRows(rawJson, file.name);
+        } catch (err) {
+          parseMsg.className = "alert error";
+          parseMsg.textContent = `อ่านไฟล์ไม่สำเร็จ: ${err.message}`;
+          document.getElementById("previewCard").style.display = "none";
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function processParsedRows(rawJson, fileName) {
+      const parseMsg = document.getElementById("parseMsg");
+      const colSet = new Set();
+
+      // รวบรวมชื่อหัวคอลัมน์ทั้งหมดที่ normalize แล้ว (ตัดคอลัมน์ว่างหรือ __EMPTY ออก)
+      rawJson.forEach((row) => {
+        Object.keys(row).forEach((k) => {
+          const norm = normalizeHeader(k);
+          if (norm && !norm.startsWith("__empty")) {
+            colSet.add(norm);
+          }
+        });
+      });
+
+      detectedColumns = Array.from(colSet);
+
+      // ตรวจสอบว่ามีคอลัมน์บังคับครบหรือไม่ (company หากไม่มีในไฟล์ จะเติมจาก me.company ให้ถ้าไม่ใช่ super)
+      const missingCols = ["assignment_date", "trip_number"].filter((c) => !colSet.has(c));
+      if (missingCols.length > 0) {
+        parseMsg.className = "alert error";
+        parseMsg.textContent = `หัวคอลัมน์ในไฟล์ไม่ครบถ้วน ขาดคอลัมน์: ${missingCols.join(", ")}`;
+        document.getElementById("previewCard").style.display = "none";
+        return;
+      }
+
+      if (!colSet.has("company")) {
+        detectedColumns.push("company");
+      }
+
+      validRows = [];
+      previewRecords = [];
+      const uniqueTrips = new Set();
+      let invalidCount = 0;
+
+      const userCompanyUpper = currentUser?.company ? currentUser.company.trim().toUpperCase() : "";
+      const isSuper = currentUser?.remark === "super";
+
+      rawJson.forEach((rawRow, idx) => {
+        const cleanObj = {};
+        let hasAnyData = false;
+
+        Object.keys(rawRow).forEach((origKey) => {
+          const normKey = normalizeHeader(origKey);
+          if (!normKey || normKey.startsWith("__empty")) return;
+          const val = cleanCellValue(rawRow[origKey]);
+          if (val !== "") hasAnyData = true;
+          cleanObj[normKey] = val === "" ? null : val;
+        });
+
+        // ข้ามแถวที่ว่างเปล่าทั้งแถว
+        if (!hasAnyData) return;
+
+        // บังคับ company เป็นตัวพิมพ์ใหญ่ และถ้าในไฟล์ไม่ได้ระบุให้ใช้บริษัทของผู้ล็อกอิน
+        let rowCompany = cleanObj.company ? cleanObj.company.toUpperCase() : userCompanyUpper;
+        cleanObj.company = rowCompany || null;
+
+        const errors = [];
+        if (!cleanObj.assignment_date) errors.push("ไม่มี assignment_date");
+        if (!cleanObj.trip_number) errors.push("ไม่มี trip_number");
+        if (!cleanObj.company) errors.push("ไม่มี company");
+
+        // หากเป็น admin ห้ามนำเข้าข้อมูลข้ามบริษัทตนเอง
+        if (!isSuper && userCompanyUpper && cleanObj.company && cleanObj.company !== userCompanyUpper) {
+          errors.push(`company (${cleanObj.company}) ไม่ตรงกับสิทธิ์ (${userCompanyUpper})`);
+        }
+
+        if (errors.length === 0) {
+          validRows.push(cleanObj);
+          uniqueTrips.add(cleanObj.trip_number);
+          previewRecords.push({ rowNum: idx + 2, data: cleanObj, valid: true, reason: "พร้อมนำเข้า" });
+        } else {
+          invalidCount++;
+          previewRecords.push({ rowNum: idx + 2, data: cleanObj, valid: false, reason: errors.join(", ") });
+        }
+      });
+
+      document.getElementById("statTotal").textContent = previewRecords.length.toLocaleString();
+      document.getElementById("statValid").textContent = validRows.length.toLocaleString();
+      document.getElementById("statInvalid").textContent = invalidCount.toLocaleString();
+      document.getElementById("statUniqueTrips").textContent = uniqueTrips.size.toLocaleString();
+
+      renderPreviewTable();
+
+      document.getElementById("previewCard").style.display = "block";
+      document.getElementById("clearBtn").style.display = "inline-block";
+      document.getElementById("importBtn").disabled = validRows.length === 0;
+
+      if (invalidCount > 0) {
+        parseMsg.className = "alert warning";
+        parseMsg.textContent = `อ่านไฟล์ "${fileName}" สำเร็จ พบข้อมูลไม่สมบูรณ์ ${invalidCount} แถว (ระบบจะนำเข้าเฉพาะ ${validRows.length} แถวที่ถูกต้อง)`;
+      } else {
+        parseMsg.className = "alert info";
+        parseMsg.textContent = `อ่านไฟล์ "${fileName}" สำเร็จ พร้อมนำเข้าทั้งหมด ${validRows.length} แถว`;
+      }
+    }
+
+    function renderPreviewTable() {
+      const thead = document.getElementById("previewHead");
+      const tbody = document.getElementById("previewBody");
+      const note = document.getElementById("previewNote");
+
+      const displayCols = detectedColumns;
+      thead.innerHTML = `
+        <tr>
+          <th>แถวไฟล์</th>
+          <th>สถานะ</th>
+          ${displayCols.map((c) => `<th>${escapeHtml(c)}</th>`).join("")}
+        </tr>
+      `;
+
+      // แสดงตัวอย่างสูงสุด 200 แถวแรกเพื่อไม่ให้หน้าเว็บหน่วงกรณีไฟล์มีหลายพันแถว
+      const maxPreview = 200;
+      const slice = previewRecords.slice(0, maxPreview);
+      note.textContent = previewRecords.length > maxPreview
+        ? `แสดงตัวอย่าง ${maxPreview} แถวแรกจากทั้งหมด ${previewRecords.length.toLocaleString()} แถว`
+        : `แสดงทั้งหมด ${previewRecords.length.toLocaleString()} แถว`;
+
+      tbody.innerHTML = slice.map((item) => {
+        const statusBadge = item.valid
+          ? `<span class="pill pill-ok">${escapeHtml(item.reason)}</span>`
+          : `<span class="pill pill-err">${escapeHtml(item.reason)}</span>`;
+
+        return `
+          <tr class="${item.valid ? "" : "row-error"}">
+            <td>${item.rowNum}</td>
+            <td style="white-space:nowrap;">${statusBadge}</td>
+            ${displayCols.map((c) => `<td>${escapeHtml(item.data[c] ?? "")}</td>`).join("")}
+          </tr>
+        `;
+      }).join("");
+    }
+
+    document.getElementById("importBtn").addEventListener("click", async () => {
+      if (validRows.length === 0) return;
+
+      const btn = document.getElementById("importBtn");
+      const importMsg = document.getElementById("importMsg");
+      const progressWrap = document.getElementById("progressWrap");
+      const progressBar = document.getElementById("progressBar");
+      const chunkSize = parseInt(document.getElementById("chunkSizeSelect").value, 10) || 300;
+
+      btn.disabled = true;
+      btn.textContent = "กำลังนำเข้าข้อมูล...";
+      importMsg.className = "alert info";
+      importMsg.textContent = `กำลังเริ่มส่งข้อมูลจำนวน ${validRows.length.toLocaleString()} แถว...`;
+      progressWrap.style.display = "block";
+      progressBar.style.width = "0%";
+
+      let insertedCount = 0;
+
+      try {
+        for (let i = 0; i < validRows.length; i += chunkSize) {
+          const chunk = validRows.slice(i, i + chunkSize);
+
+          const { error } = await db
+            .from("TBL_KN_HP_POD_SHIPREF")
+            .insert(chunk);
+
+          if (error) {
+            throw new Error(`เกิดข้อผิดพลาดที่ชุดข้อมูลแถวที่ ${i + 1} - ${i + chunk.length}: ${error.message}`);
+          }
+
+          insertedCount += chunk.length;
+          const pct = Math.round((insertedCount / validRows.length) * 100);
+          progressBar.style.width = `${pct}%`;
+          importMsg.textContent = `กำลังนำเข้า... ${insertedCount.toLocaleString()} / ${validRows.length.toLocaleString()} แถว (${pct}%)`;
+        }
+
+        importMsg.className = "alert success";
+        importMsg.textContent = `นำเข้าข้อมูลสำเร็จทั้งหมด ${insertedCount.toLocaleString()} แถว เข้าสู่ตาราง TBL_KN_HP_POD_SHIPREF เรียบร้อยแล้ว`;
+      } catch (err) {
+        importMsg.className = "alert error";
+        importMsg.textContent = `นำเข้าไม่สำเร็จ (บันทึกไปแล้ว ${insertedCount.toLocaleString()} แถว): ${err.message}`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "ยืนยัน Bulk Insert ลงฐานข้อมูล";
+      }
+    });
+
+    initPage();
+  </script>
+</body>
+</html>
