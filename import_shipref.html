@@ -313,8 +313,7 @@
         `20261203,2026120301,SG20261203A,Bangkok Hub,ส่งช่วงเช้า,${defaultCompany}`,
         `20261203,2026120301,SG20261203B,Chonburi DC,ติดต่อคุณสมชาย,${defaultCompany}`
       ];
-      const blob = new Blob(["﻿" + csvLines.join("
-")], { type: "text/csv;charset=utf-8;" });
+      const blob = new Blob(["\uFEFF" + csvLines.join("\n")], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
