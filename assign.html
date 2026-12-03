@@ -8,22 +8,101 @@
   <script src="./config.js"></script>
   <style>
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { background: #f4f6f9; margin: 0; padding: 16px; color: #1e293b; }
-    .container { max-width: 720px; margin: 0 auto; }
-    .card { background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 16px; }
-    h2 { margin: 0 0 8px; font-size: 1.25rem; color: #0f172a; }
-    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; background: #e0f2fe; color: #0369a1; }
-    .form-group { margin-bottom: 14px; }
-    label { display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 6px; }
-    input, select { width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem; }
-    button { width: 100%; padding: 12px; background: #0284c7; color: #fff; border: none; border-radius: 8px; font-size: 1rem; font-weight: 600; cursor: pointer; }
-    button:disabled { background: #94a3b8; cursor: not-allowed; }
-    .alert { padding: 10px 12px; border-radius: 8px; margin-top: 12px; font-size: 0.9rem; display: none; }
+    body { background: #f4f6f9; margin: 0; padding: 24px; color: #1e293b; }
+    .container { max-width: 1200px; margin: 0 auto; }
+    .card { background: #fff; border-radius: 12px; padding: 24px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 20px; }
+    h2 { margin: 0 0 12px; font-size: 1.35rem; color: #0f172a; }
+    .badge { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; background: #e0f2fe; color: #0369a1; }
+    .form-group { margin-bottom: 16px; }
+    label { display: block; font-size: 0.92rem; font-weight: 600; margin-bottom: 6px; color: #334155; }
+    input[type="text"], input[type="date"], select {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 0.98rem;
+      background: #fff;
+    }
+    input:focus, select:focus {
+      outline: none;
+      border-color: #0284c7;
+      box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15);
+    }
+    .search-row {
+      display: flex;
+      gap: 12px;
+      align-items: flex-end;
+      flex-wrap: wrap;
+    }
+    .search-row .form-group {
+      flex: 1;
+      min-width: 240px;
+      margin-bottom: 0;
+    }
+    .btn {
+      padding: 11px 20px;
+      background: #0284c7;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.98rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn:hover:not(:disabled) { background: #0369a1; }
+    .btn:disabled { background: #94a3b8; cursor: not-allowed; }
+    .btn-secondary {
+      background: #0f172a;
+      white-space: nowrap;
+      height: 43px;
+    }
+    .btn-secondary:hover:not(:disabled) { background: #334155; }
+    .btn-full { width: 100%; padding: 13px; font-size: 1.05rem; margin-top: 8px; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    @media (max-width: 768px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+
+    .alert { padding: 12px 14px; border-radius: 8px; margin-top: 14px; font-size: 0.95rem; display: none; }
     .alert.success { background: #dcfce7; color: #166534; display: block; }
     .alert.error { background: #fee2e2; color: #991b1b; display: block; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin-top: 8px; }
-    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #e2e8f0; }
-    th { background: #f8fafc; font-weight: 600; }
+    .alert.info { background: #e0f2fe; color: #075985; display: block; }
+
+    .table-wrapper {
+      overflow-x: auto;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      margin-top: 12px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid #e2e8f0; vertical-align: middle; }
+    th { background: #f8fafc; font-weight: 600; color: #334155; white-space: nowrap; }
+    tbody tr:hover { background: #f8fafc; }
+    tbody tr.selected-row { background: #f0f9ff; }
+    input[type="checkbox"] { width: 18px; height: 18px; cursor: pointer; accent-color: #0284c7; }
+    .trip-summary {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 10px;
+      font-size: 0.9rem;
+      color: #475569;
+    }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      background: #f1f5f9;
+      color: #334155;
+    }
   </style>
 </head>
 <body>
@@ -31,45 +110,104 @@
     <!-- ส่วนหัวแสดงข้อมูลผู้ล็อกอิน -->
     <div class="card">
       <h2>มอบหมายงานคนขับ (Trip Assignment)</h2>
-      <div id="userInfo" style="font-size: 0.9rem; color: #475569;">กำลังตรวจสอบสิทธิ์ผู้ใช้งาน...</div>
+      <div id="userInfo" style="font-size: 0.95rem; color: #475569;">กำลังตรวจสอบสิทธิ์ผู้ใช้งาน...</div>
     </div>
 
-    <!-- ฟอร์ม Assign งาน -->
+    <!-- ฟอร์มค้นหาและ Assign งาน -->
     <div class="card" id="assignCard" style="display:none;">
+      <h2>1. ค้นหาและเลือก Trip Number</h2>
+      <div class="search-row">
+        <div class="form-group">
+          <label for="knAssignmentDate">KN Assignment Date</label>
+          <input type="text" id="knAssignmentDate" placeholder="กรอก KN Assignment Date" />
+        </div>
+        <button type="button" id="searchTripBtn" class="btn btn-secondary">ค้นหา Trip Number</button>
+      </div>
+      <div id="searchMsg" class="alert"></div>
+
+      <!-- List View แสดงผลลัพธ์การค้นหาพร้อม Checkbox -->
+      <div id="tripListSection" style="display:none; margin-top: 16px;">
+        <div class="trip-summary">
+          <span>เลือกรายการ Trip ที่ต้องการมอบหมายงาน:</span>
+          <strong id="selectedCountText" style="color:#0284c7;">เลือกแล้ว 0 Trip</strong>
+        </div>
+        <div class="table-wrapper" style="max-height: 360px; overflow-y: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 44px; text-align: center;">
+                  <input type="checkbox" id="selectAllTrips" title="เลือกทั้งหมด" />
+                </th>
+                <th>Assignment Date</th>
+                <th>Trip Number</th>
+                <th>Destination</th>
+                <th>Destination Remark</th>
+                <th>Company</th>
+              </tr>
+            </thead>
+            <tbody id="tripSearchTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;" />
+
+      <h2>2. ข้อมูลคนขับและรายละเอียดรถ</h2>
       <form id="assignForm">
-        <div class="form-group">
-          <label for="tripNumber">เลขที่ Trip (Trip Number)</label>
-          <input type="text" id="tripNumber" placeholder="เช่น 2026110601" required />
+        <div class="grid-2">
+          <div class="form-group">
+            <label for="driverSelect">เลือกบัญชีคนขับรถ (Driver Account) *</label>
+            <select id="driverSelect" required>
+              <option value="">-- กำลังโหลดรายชื่อคนขับ --</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="driverName">ชื่อคนขับรถ (Driver Name) *</label>
+            <input type="text" id="driverName" placeholder="เช่น นายสมชาย ใจดี" required />
+          </div>
+
+          <div class="form-group">
+            <label for="licensePlate">ทะเบียนรถ (License Plate) *</label>
+            <input type="text" id="licensePlate" placeholder="เช่น 2 กข 1516" required />
+          </div>
+
+          <div class="form-group">
+            <label for="vehicleType">ประเภทรถ (Vehicle Type) *</label>
+            <input type="text" id="vehicleType" list="vehicleTypeOptions" placeholder="เช่น 4W, 6W, 10W" required />
+            <datalist id="vehicleTypeOptions">
+              <option value="4W"></option>
+              <option value="6W"></option>
+              <option value="10W"></option>
+              <option value="Pickup"></option>
+            </datalist>
+          </div>
         </div>
 
-        <div class="form-group">
-          <label for="driverSelect">เลือกคนขับรถ (Driver)</label>
-          <select id="driverSelect" required>
-            <option value="">-- กำลังโหลดรายชื่อคนขับ --</option>
-          </select>
-        </div>
-
-        <button type="submit" id="submitBtn">บันทึกการมอบหมายงาน</button>
+        <button type="submit" id="submitBtn" class="btn btn-full">บันทึกการมอบหมายงาน</button>
         <div id="statusMsg" class="alert"></div>
       </form>
     </div>
 
     <!-- ตารางรายการที่ Assign แล้ว -->
     <div class="card" id="listCard" style="display:none;">
-      <h2>รายการ Trip ที่มอบหมายแล้ว</h2>
-      <div style="overflow-x:auto;">
+      <h2>รายการ Trip ที่มอบหมายแล้ว (50 รายการล่าสุด)</h2>
+      <div class="table-wrapper">
         <table>
           <thead>
             <tr>
               <th>Trip Number</th>
               <th>บริษัท</th>
-              <th>คนขับรถ</th>
+              <th>บัญชีคนขับ</th>
+              <th>ชื่อคนขับ</th>
+              <th>ทะเบียนรถ</th>
+              <th>ประเภทรถ</th>
               <th>สถานะ</th>
               <th>อัปเดตล่าสุด</th>
             </tr>
           </thead>
           <tbody id="assignmentTableBody">
-            <tr><td colspan="5">กำลังโหลดข้อมูล...</td></tr>
+            <tr><td colspan="8">กำลังโหลดข้อมูล...</td></tr>
           </tbody>
         </table>
       </div>
@@ -82,13 +220,25 @@
     const SUPABASE_ANON_KEY = cfg.SUPABASE_KEY || "";
     const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
+    let currentUser = null;
     let driverMap = {};
+    let searchedTrips = [];
 
     function redirectToLogin() {
       const loginUrl = new URL("index.html", window.location.href);
       const currentFile = window.location.pathname.split("/").pop() || "assign.html";
       loginUrl.searchParams.set("next", currentFile);
       window.location.replace(loginUrl.toString());
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
     }
 
     async function initPage() {
@@ -118,24 +268,34 @@
         return;
       }
 
+      currentUser = me;
+
+
       document.getElementById("userInfo").innerHTML = `
-        ผู้ใช้งาน: <strong>${me.email}</strong>
-        <span class="badge">${me.remark.toUpperCase()} | ${me.company.toUpperCase()}</span>
+        ผู้ใช้งาน: <strong>${escapeHtml(me.email)}</strong>
+        <span class="badge">${escapeHtml(me.remark.toUpperCase())} | ${escapeHtml((me.company || "").toUpperCase())}</span>
       `;
 
       document.getElementById("assignCard").style.display = "block";
       document.getElementById("listCard").style.display = "block";
 
-      await loadDrivers(me.remark);
+      await loadDrivers(me);
       await loadAssignments();
     }
 
-    async function loadDrivers(myRole) {
-      const { data: drivers, error } = await db
+    async function loadDrivers(me) {
+      let query = db
         .from("TBL_POD_ALLOWED_USERS")
         .select("user_uid, email, company")
         .eq("remark", "driver")
-        .eq("is_active", true)
+        .eq("is_active", true);
+
+      // หากเป็น admin ให้กรองเฉพาะคนขับในบริษัทตนเอง
+      if (me.remark === "admin" && me.company) {
+        query = query.ilike("company", me.company.trim());
+      }
+
+      const { data: drivers, error } = await query
         .order("company", { ascending: true })
         .order("email", { ascending: true });
 
@@ -146,47 +306,197 @@
       }
 
       driverMap = {};
-      select.innerHTML = '<option value="">-- เลือกคนขับรถ --</option>';
+      select.innerHTML = '<option value="">-- เลือกบัญชีคนขับรถ --</option>';
 
       drivers.forEach((d) => {
         driverMap[d.user_uid] = d.email;
         const opt = document.createElement("option");
         opt.value = d.user_uid;
-        opt.textContent = myRole === "super"
-          ? `[${d.company.toUpperCase()}] ${d.email}`
+        opt.textContent = me.remark === "super"
+          ? `[${(d.company || "").toUpperCase()}] ${d.email}`
           : d.email;
         select.appendChild(opt);
       });
     }
 
+    function updateSelectedCount() {
+      const checkboxes = document.querySelectorAll(".trip-checkbox");
+      const checkedBoxes = document.querySelectorAll(".trip-checkbox:checked");
+      document.getElementById("selectedCountText").textContent = `เลือกแล้ว ${checkedBoxes.length} Trip`;
+
+      const selectAll = document.getElementById("selectAllTrips");
+      if (checkboxes.length > 0 && checkedBoxes.length === checkboxes.length) {
+        selectAll.checked = true;
+        selectAll.indeterminate = false;
+      } else if (checkedBoxes.length > 0) {
+        selectAll.checked = false;
+        selectAll.indeterminate = true;
+      } else {
+        selectAll.checked = false;
+        selectAll.indeterminate = false;
+      }
+
+      checkboxes.forEach((cb) => {
+        const tr = cb.closest("tr");
+        if (tr) tr.classList.toggle("selected-row", cb.checked);
+      });
+    }
+
+    document.getElementById("selectAllTrips").addEventListener("change", (e) => {
+      const isChecked = e.target.checked;
+      document.querySelectorAll(".trip-checkbox").forEach((cb) => {
+        cb.checked = isChecked;
+      });
+      updateSelectedCount();
+    });
+
+    document.getElementById("knAssignmentDate").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        document.getElementById("searchTripBtn").click();
+      }
+    });
+
+    document.getElementById("searchTripBtn").addEventListener("click", async () => {
+      const dateVal = document.getElementById("knAssignmentDate").value.trim();
+      const searchBtn = document.getElementById("searchTripBtn");
+      const searchMsg = document.getElementById("searchMsg");
+      const listSection = document.getElementById("tripListSection");
+      const tbody = document.getElementById("tripSearchTableBody");
+
+      searchMsg.className = "alert";
+      searchMsg.textContent = "";
+
+      if (!dateVal) {
+        searchMsg.className = "alert error";
+        searchMsg.textContent = "กรุณากรอก KN Assignment Date ก่อนค้นหา";
+        return;
+      }
+
+      searchBtn.disabled = true;
+      searchBtn.textContent = "กำลังค้นหา...";
+
+      let query = db
+        .from("TBL_KN_HP_POD_SHIPREF")
+        .select("assignment_date, trip_number, destination, destination_remark, company")
+        .eq("assignment_date", dateVal);
+
+      // กรองตาม company ของผู้ใช้งาน (me.company.toUpperCase())
+      if (currentUser && currentUser.company && currentUser.remark !== "super") {
+        query = query.eq("company", currentUser.company.trim().toUpperCase());
+      } else if (currentUser && currentUser.company && currentUser.remark === "super") {
+        // กรณี super สามารถเห็นทั้งหมดหรือกรองตาม company หากระบุไว้; ที่นี่ดึงทั้งหมดของวันนั้นเรียงตาม company
+      }
+
+      const { data, error } = await query
+        .order("trip_number", { ascending: true });
+
+      searchBtn.disabled = false;
+      searchBtn.textContent = "ค้นหา Trip Number";
+
+      if (error) {
+        listSection.style.display = "none";
+        searchMsg.className = "alert error";
+        searchMsg.textContent = `ค้นหาข้อมูลไม่สำเร็จ: ${error.message}`;
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        listSection.style.display = "none";
+        searchedTrips = [];
+        searchMsg.className = "alert info";
+        const compLabel = currentUser?.company ? currentUser.company.toUpperCase() : "-";
+        searchMsg.textContent = `ไม่พบข้อมูล Trip ในวันที่ ${dateVal} (บริษัท: ${compLabel})`;
+        return;
+      }
+
+      // จัดกลุ่มตาม trip_number เพื่อไม่ให้แสดง Trip ซ้ำซ้อนใน List View (รวม destination / remark ที่แตกต่างกัน)
+      const groupedMap = new Map();
+      data.forEach((row) => {
+        const tripKey = (row.trip_number || "").trim();
+        if (!tripKey) return;
+
+        if (!groupedMap.has(tripKey)) {
+          groupedMap.set(tripKey, {
+            assignment_date: row.assignment_date || "",
+            trip_number: tripKey,
+            destinations: new Set(),
+            remarks: new Set(),
+            company: (row.company || "").trim()
+          });
+        }
+        const item = groupedMap.get(tripKey);
+        if (row.destination && row.destination.trim()) item.destinations.add(row.destination.trim());
+        if (row.destination_remark && row.destination_remark.trim()) item.remarks.add(row.destination_remark.trim());
+      });
+
+      searchedTrips = Array.from(groupedMap.values());
+
+      if (searchedTrips.length === 0) {
+        listSection.style.display = "none";
+        searchMsg.className = "alert info";
+        searchMsg.textContent = `ไม่พบเลขที่ Trip ที่สมบูรณ์ในวันที่ ${dateVal}`;
+        return;
+      }
+
+      tbody.innerHTML = searchedTrips.map((item, idx) => {
+        const destText = Array.from(item.destinations).join(", ") || "-";
+        const remarkText = Array.from(item.remarks).join(", ") || "-";
+        return `
+          <tr>
+            <td style="text-align: center;">
+              <input type="checkbox" class="trip-checkbox" data-index="${idx}" value="${escapeHtml(item.trip_number)}" />
+            </td>
+            <td style="white-space: nowrap;">${escapeHtml(item.assignment_date)}</td>
+            <td><strong>${escapeHtml(item.trip_number)}</strong></td>
+            <td>${escapeHtml(destText)}</td>
+            <td>${escapeHtml(remarkText)}</td>
+            <td><span class="pill">${escapeHtml(item.company.toUpperCase())}</span></td>
+          </tr>
+        `;
+      }).join("");
+
+      document.querySelectorAll(".trip-checkbox").forEach((cb) => {
+        cb.addEventListener("change", updateSelectedCount);
+      });
+
+      document.getElementById("selectAllTrips").checked = false;
+      document.getElementById("selectAllTrips").indeterminate = false;
+      updateSelectedCount();
+      listSection.style.display = "block";
+    });
+
     async function loadAssignments() {
       const { data, error } = await db
         .from("TBL_TRIP_ASSIGNMENTS")
-        .select("trip_number, company, driver_uid, status, updated_at")
+        .select("trip_number, company, driver_uid, driver_name, license_plate, vehicle_type, status, updated_at")
         .order("updated_at", { ascending: false })
         .limit(50);
 
       const tbody = document.getElementById("assignmentTableBody");
       if (error) {
-        tbody.innerHTML = `<tr><td colspan="5" style="color:#dc2626;">เกิดข้อผิดพลาด: ${error.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" style="color:#dc2626;">เกิดข้อผิดพลาด: ${escapeHtml(error.message)}</td></tr>`;
         return;
       }
 
       if (!data || data.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5">ยังไม่มีรายการมอบหมายงาน</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8">ยังไม่มีรายการมอบหมายงาน</td></tr>';
         return;
       }
 
       tbody.innerHTML = data.map((row) => {
         const driverLabel = driverMap[row.driver_uid] || row.driver_uid;
-        const updatedText = new Date(row.updated_at).toLocaleString("th-TH");
+        const updatedText = row.updated_at ? new Date(row.updated_at).toLocaleString("th-TH") : "-";
         return `
           <tr>
-            <td><strong>${row.trip_number}</strong></td>
-            <td>${row.company.toUpperCase()}</td>
-            <td>${driverLabel}</td>
-            <td>${row.status}</td>
-            <td>${updatedText}</td>
+            <td><strong>${escapeHtml(row.trip_number)}</strong></td>
+            <td>${escapeHtml((row.company || "").toUpperCase())}</td>
+            <td>${escapeHtml(driverLabel)}</td>
+            <td>${escapeHtml(row.driver_name || "-")}</td>
+            <td>${escapeHtml(row.license_plate || "-")}</td>
+            <td>${escapeHtml(row.vehicle_type || "-")}</td>
+            <td>${escapeHtml(row.status || "-")}</td>
+            <td style="white-space: nowrap;">${escapeHtml(updatedText)}</td>
           </tr>
         `;
       }).join("");
@@ -196,23 +506,45 @@
       e.preventDefault();
       const btn = document.getElementById("submitBtn");
       const msg = document.getElementById("statusMsg");
-      const tripNumber = document.getElementById("tripNumber").value.trim();
+
+      const selectedCheckboxes = Array.from(document.querySelectorAll(".trip-checkbox:checked"));
       const driverUid = document.getElementById("driverSelect").value;
+      const driverName = document.getElementById("driverName").value.trim();
+      const licensePlate = document.getElementById("licensePlate").value.trim();
+      const vehicleType = document.getElementById("vehicleType").value.trim();
 
-      if (!tripNumber || !driverUid) return;
-
-      btn.disabled = true;
       msg.className = "alert";
       msg.textContent = "";
 
+      if (selectedCheckboxes.length === 0) {
+        msg.className = "alert error";
+        msg.textContent = "กรุณาค้นหาและเลือก Trip Number อย่างน้อย 1 รายการก่อนบันทึก";
+        return;
+      }
+
+      if (!driverUid || !driverName || !licensePlate || !vehicleType) {
+        msg.className = "alert error";
+        msg.textContent = "กรุณากรอกข้อมูลคนขับ ทะเบียนรถ และประเภทรถให้ครบถ้วน";
+        return;
+      }
+
+      const payload = selectedCheckboxes.map((cb) => ({
+        trip_number: cb.value.trim(),
+        driver_uid: driverUid,
+        driver_name: driverName,
+        license_plate: licensePlate,
+        vehicle_type: vehicleType
+      }));
+
+      btn.disabled = true;
+      btn.textContent = "กำลังบันทึกข้อมูล...";
+
       const { error } = await db
         .from("TBL_TRIP_ASSIGNMENTS")
-        .upsert(
-          { trip_number: tripNumber, driver_uid: driverUid },
-          { onConflict: "trip_number" }
-        );
+        .upsert(payload, { onConflict: "trip_number" });
 
       btn.disabled = false;
+      btn.textContent = "บันทึกการมอบหมายงาน";
 
       if (error) {
         msg.className = "alert error";
@@ -220,9 +552,14 @@
         return;
       }
 
+      const assignedList = payload.map((p) => p.trip_number).join(", ");
       msg.className = "alert success";
-      msg.textContent = `มอบหมาย Trip ${tripNumber} เรียบร้อยแล้ว`;
-      document.getElementById("tripNumber").value = "";
+      msg.textContent = `มอบหมายงานจำนวน ${payload.length} Trip (${assignedList}) เรียบร้อยแล้ว`;
+
+      // ล้างการเลือก checkbox หลังบันทึกสำเร็จ
+      selectedCheckboxes.forEach((cb) => { cb.checked = false; });
+      updateSelectedCount();
+
       await loadAssignments();
     });
 
