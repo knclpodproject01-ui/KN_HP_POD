@@ -788,14 +788,7 @@
             }
         }
 
-        const pdfBytes = await pdfDoc.save();
-        return new Blob([pdfBytes], { type: 'application/pdf' });
-
-            } catch (err) {
-            console.error("PDF-Lib Overlay Error:", err);
-            throw err;
-        }
-        }
+       
 
         async function savePOD() {
             try {
