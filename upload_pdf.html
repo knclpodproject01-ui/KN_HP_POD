@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="th">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KN HP POD - Bulk Upload PDF</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="config.js"></script>
+</head>
+
+<body class="bg-slate-100 min-h-screen p-6">
+    <div class="max-w-4xl mx-auto bg-white rounded-xl shadow p-6 space-y-6">
+        <div>
+            <h1 class="text-2xl font-bold text-slate-800">Bulk Upload Master PDF</h1>
+            <p class="text-sm text-slate-500 mt-1">
+                รูปแบบชื่อไฟล์: <code class="bg-slate-100 px-1.5 py-0.5 rounded">YYYYMMDD_TRIPNUMBER.pdf</code>
+                เช่น <code class="bg-slate-100 px-1.5 py-0.5 rounded">20261106_2026110601.pdf</code>
+            </p>
+        </div>
+
+        <div class="border-2 border-dashed border-slate-300 rounded-lg p-6 text-center space-y-3">
+            <input id="pdfFiles" type="file" accept="application/pdf,.pdf" multiple
+                class="block mx-auto text-sm text-slate-600" />
+            <p class="text-xs text-slate-400">เลือกไฟล์ PDF ได้หลายไฟล์พร้อมกัน ระบบจะอัปโหลดเข้า R2 และอัปเดต
+                TBL_KN_HP_POD_SHIPREF.pdf_file</p>
+        </div>
+
+        <div class="flex items-center justify-between">
+            <div id="summaryText" class="text-sm text-slate-600">ยังไม่ได้เลือกไฟล์</div>
+            <button id="btnUpload" disabled
+                class="px-5 py-2.5 rounded-lg bg-blue-600 text-white font-medium disabled:bg-slate-300 hover:bg-blue-700 transition">
+                เริ่มอัปโหลดทั้งหมด
+            </button>
+        </div>
+
+        <div class="overflow-x-auto border rounded-lg">
+            <table class="min-w-full text-sm text-left">
+                <thead class="bg-slate-50 text-slate-700 border-b">
+                    <tr>
+                        <th class="py-2.5 px-3">ไฟล์ต้นฉบับ</th>
+                        <th class="py-2.5 px-3">วันที่ส่ง</th>
+                        <th class="py-2.5 px-3">Trip Number</th>
+                        <th class="py-2.5 px-3">ปลายทาง R2</th>
+                        <th class="py-2.5 px-3">DB Rows</th>
+                        <th class="py-2.5 px-3">สถานะ</th>
+                    </tr>
+                </thead>
+                <tbody id="resultBody" class="divide-y"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        const cfg = window.APP_CONFIG || {};
+        const SUPABASE_URL = cfg.SUPABASE_URL;
+        const SUPABASE_ANON_KEY = cfg.SUPABASE_KEY;
+        const R2_WORKER_UPLOAD_URL = (cfg.R2_UPLOAD_URL || "").replace(/\/+$/, "");
+        const R2_BASE_URL = "https://3a0606d93e47157e537c46b7b6573ead.r2.cloudflarestorage.com/kn-hp-pod-raw";
+
+        if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !R2_WORKER_UPLOAD_URL) {
+            alert("ไม่พบค่า Config ใน config.js กรุณาตรวจสอบ SUPABASE_URL, SUPABASE_KEY และ R2_UPLOAD_URL");
+        }
+
+        const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        const fileInput = document.getElementById("pdfFiles");
+        const btnUpload = document.getElementById("btnUpload");
+        const resultBody = document.getElementById("resultBody");
+        const summaryText = document.getElementById("summaryText");
+
+        let parsedItems = [];
+
+        function parsePdfFilename(filename) {
+            const match = filename.match(/^(\d{4})(\d{2})(\d{2})_(.+)\.pdf$/i);
+            if (!match) return null;
+
+            const [, yyyy, mm, dd, rawTripPart] = match;
+            const tripPart = String(rawTripPart).trim();
+            if (!tripPart || /[/\\]/.test(tripPart)) return null;
+
+            const dateStr = `${yyyy}-${mm}-${dd}`;
+            const dateObj = new Date(`${dateStr}T00:00:00Z`);
+            if (Number.isNaN(dateObj.getTime())) return null;
+
+            const assignmentDateInt = Number(`${yyyy}${mm}${dd}`);
+            const r2Key = `PDF_MASTER/${dateStr}/${tripPart}.pdf`;
+            const publicUrl = `${R2_BASE_URL}/${r2Key}`;
+
+            return {
+                filename,
+                dateStr,
+                assignmentDateInt,
+                tripPart,
+                tripNumberValue: tripPart,
+                r2Key,
+                publicUrl
+            };
+        }
+
+        function renderPreview() {
+            resultBody.innerHTML = "";
+            parsedItems.forEach((item, idx) => {
+                const tr = document.createElement("tr");
+                tr.id = `row-${idx}`;
+                if (!item.valid) {
+                    tr.innerHTML = `
+            <td class="py-2 px-3 font-mono">${item.filename}</td>
+            <td class="py-2 px-3 text-slate-400">-</td>
+            <td class="py-2 px-3 text-slate-400">-</td>
+            <td class="py-2 px-3 text-slate-400">-</td>
+            <td class="py-2 px-3 text-slate-400">-</td>
+            <td class="py-2 px-3 text-red-600 font-medium">ชื่อไฟล์ไม่ตรงรูปแบบ (ต้องเป็น YYYYMMDD_TRIP.pdf)</td>
+          `;
+                } else {
+                    tr.innerHTML = `
+            <td class="py-2 px-3 font-mono">${item.filename}</td>
+            <td class="py-2 px-3">${item.dateStr}</td>
+            <td class="py-2 px-3 font-mono">${item.tripPart}</td>
+            <td class="py-2 px-3 font-mono text-xs break-all">${item.r2Key}</td>
+            <td class="py-2 px-3" id="db-${idx}">-</td>
+            <td class="py-2 px-3 text-slate-600" id="st-${idx}">รออัปโหลด</td>
+          `;
+                }
+                resultBody.appendChild(tr);
+            });
+
+            const validCount = parsedItems.filter(i => i.valid).length;
+            summaryText.textContent = `เลือกทั้งหมด ${parsedItems.length} ไฟล์ (พร้อมอัปโหลด ${validCount} ไฟล์)`;
+            btnUpload.disabled = validCount === 0;
+        }
+
+        fileInput.addEventListener("change", (e) => {
+            const files = Array.from(e.target.files || []);
+            parsedItems = files.map((file) => {
+                const parsed = parsePdfFilename(file.name);
+                if (!parsed) {
+                    return { file, filename: file.name, valid: false };
+                }
+                return { file, ...parsed, valid: true };
+            });
+            renderPreview();
+        });
+
+        async function processSingleItem(item, idx) {
+            const stEl = document.getElementById(`st-${idx}`);
+            const dbEl = document.getElementById(`db-${idx}`);
+
+            try {
+                stEl.className = "py-2 px-3 text-amber-600 font-medium";
+                stEl.textContent = "กำลังอัปโหลดไป R2...";
+
+                const putRes = await fetch(`${R2_WORKER_UPLOAD_URL}?key=${encodeURIComponent(item.r2Key)}`, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/pdf" },
+                    body: item.file,
+                });
+
+                if (!putRes.ok) {
+                    const errText = await putRes.text();
+                    throw new Error(`R2 upload failed (${putRes.status}): ${errText}`);
+                }
+
+                stEl.textContent = "กำลังอัปเดต Supabase...";
+
+                const { data, error } = await sb
+                    .from("TBL_KN_HP_POD_SHIPREF")
+                    .update({ pdf_file: item.publicUrl })
+                    .eq("assignment_date", item.assignmentDateInt)
+                    .eq("trip_number", item.tripNumberValue)
+                    .select("id");
+
+                if (error) {
+                    throw new Error(`Supabase update failed: ${error.message}`);
+                }
+
+                const updatedCount = Array.isArray(data) ? data.length : 0;
+                dbEl.textContent = `${updatedCount} แถว`;
+
+                if (updatedCount === 0) {
+                    stEl.className = "py-2 px-3 text-amber-700 font-medium";
+                    stEl.textContent = "อัปโหลด R2 แล้ว แต่ไม่พบแถวที่ตรงกันใน DB";
+                } else {
+                    stEl.className = "py-2 px-3 text-emerald-600 font-semibold";
+                    stEl.textContent = "สำเร็จ";
+                }
+            } catch (err) {
+                stEl.className = "py-2 px-3 text-red-600 font-medium";
+                stEl.textContent = err.message;
+            }
+        }
+
+        btnUpload.addEventListener("click", async () => {
+            btnUpload.disabled = true;
+            fileInput.disabled = true;
+
+            for (let i = 0; i < parsedItems.length; i++) {
+                if (parsedItems[i].valid) {
+                    await processSingleItem(parsedItems[i], i);
+                }
+            }
+
+            fileInput.disabled = false;
+            btnUpload.disabled = false;
+        });
+    </script>
+</body>
+
+</html>
