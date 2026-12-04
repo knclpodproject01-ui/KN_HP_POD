@@ -73,27 +73,40 @@
         let parsedItems = [];
 
         function parsePdfFilename(filename) {
+            // รูปแบบ: YYYYMMDD_<TRIP>_<STOP>.pdf เช่น 20261106_2026110601-1_1.pdf
             const match = filename.match(/^(\d{4})(\d{2})(\d{2})_(.+)\.pdf$/i);
             if (!match) return null;
 
-            const [, yyyy, mm, dd, rawTripPart] = match;
-            const tripPart = String(rawTripPart).trim();
-            if (!tripPart || /[/\\]/.test(tripPart)) return null;
+            const [, yyyy, mm, dd, rawPart] = match;
+            const cleanPart = String(rawPart).trim();
+            if (!cleanPart || /[/\\]/.test(cleanPart)) return null;
+
+            // แยกส่วนหลัง underscore ตัวสุดท้ายเป็น stopValue (รองรับทั้งเลขจำนวนเต็มและทศนิยมหากมี)
+            const lastUnderscoreIdx = cleanPart.lastIndexOf("_");
+            if (lastUnderscoreIdx === -1) return null;
+
+            const tripNumberValue = cleanPart.slice(0, lastUnderscoreIdx).trim();
+            const stopRaw = cleanPart.slice(lastUnderscoreIdx + 1).trim();
+
+            if (!tripNumberValue || !/^\d+(\.\d+)?$/.test(stopRaw)) return null;
+
+            const stopValue = Number(stopRaw);
+            if (!Number.isFinite(stopValue)) return null;
 
             const dateStr = `${yyyy}-${mm}-${dd}`;
             const dateObj = new Date(`${dateStr}T00:00:00Z`);
             if (Number.isNaN(dateObj.getTime())) return null;
 
             const assignmentDateInt = Number(`${yyyy}${mm}${dd}`);
-            const r2Key = `PDF_MASTER/${dateStr}/${tripPart}.pdf`;
+            const r2Key = `PDF_MASTER/${dateStr}/${cleanPart}.pdf`;
             const publicUrl = `${R2_BASE_URL}/${r2Key}`;
 
             return {
                 filename,
                 dateStr,
                 assignmentDateInt,
-                tripPart,
-                tripNumberValue: tripPart,
+                tripNumberValue,
+                stopValue,
                 r2Key,
                 publicUrl
             };
@@ -174,6 +187,7 @@
                     .update({ pdf_file: item.publicUrl })
                     .eq("assignment_date", item.assignmentDateInt)
                     .eq("trip_number", item.tripNumberValue)
+                    .eq("destination_stop", item.stopValue)
                     .select("id");
 
                 if (error) {
