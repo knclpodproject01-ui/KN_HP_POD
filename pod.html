@@ -147,6 +147,7 @@
             margin-bottom: 8px;
             outline: none;
         }
+
         .order-filter-input:focus {
             border-color: #0066cc;
         }
@@ -320,7 +321,8 @@
 
     <div class="card">
         <div class="section-title">📦 รายการ Order ใน Trip / ปลายทางนี้</div>
-        <input type="text" id="orderFilter" class="order-filter-input" placeholder="🔍 กรองค้นหาเลขออร์เดอร์..." oninput="filterOrderList()">
+        <input type="text" id="orderFilter" class="order-filter-input" placeholder="🔍 กรองค้นหาเลขออร์เดอร์..."
+            oninput="filterOrderList()">
         <div style="font-size: 11px; color: #666; margin-bottom: 6px;">
             * ติ๊กถูกเฉพาะ Order ที่<b>จัดส่งไม่สำเร็จ</b> (ค่าเริ่มต้นระบบจะบันทึกเป็น D1 : สำเร็จ ทั้งหมด)
         </div>
@@ -729,14 +731,33 @@
             return resultJson.url || resultJson.publicUrl || `${bucket}/${objectKey}`;
         }
 
+        function extractObjectKeyFromPdfUrl(urlOrKey, bucketName = "kn-hp-pod-raw") {
+            if (!urlOrKey) return "";
+            const raw = String(urlOrKey).trim();
+            const marker = `/${bucketName}/`;
+            const idx = raw.indexOf(marker);
+            if (idx !== -1) {
+                return decodeURIComponent(raw.slice(idx + marker.length));
+            }
+            return raw.replace(/^\/+/, "");
+        }
+
         async function generateSignedPdfBlob() {
             if (!pdfFileUrl) {
                 throw new Error("ไม่พบ URL ของไฟล์ PDF ต้นฉบับสำหรับทำ Overlay ลายเซ็น");
             }
 
             try {
-                const existingPdfBytes = await fetch(pdfFileUrl).then(res => {
-                    if (!res.ok) throw new Error("ไม่สามารถดาวน์โหลดไฟล์ PDF ต้นฉบับได้");
+                const workerBaseUrl = (window.APP_CONFIG?.R2_UPLOAD_URL || "").replace(/\/+$/, "");
+                if (!workerBaseUrl) {
+                    throw new Error("ยังไม่ได้ตั้งค่า APP_CONFIG.R2_UPLOAD_URL ใน config.js");
+                }
+
+                const objectKey = extractObjectKeyFromPdfUrl(pdfFileUrl, R2_BUCKETS.raw);
+                const proxyPdfUrl = `${workerBaseUrl}?action=get&bucket=${encodeURIComponent(R2_BUCKETS.raw)}&objectKey=${encodeURIComponent(objectKey)}`;
+
+                const existingPdfBytes = await fetch(proxyPdfUrl).then(res => {
+                    if (!res.ok) throw new Error(`ไม่สามารถดาวน์โหลดไฟล์ PDF ต้นฉบับได้ (${res.status})`);
                     return res.arrayBuffer();
                 });
 
@@ -749,7 +770,7 @@
 
                 const pages = pdfDoc.getPages();
                 for (const page of pages) {
-                    const { width, height } = page.getSize();
+                    const { width } = page.getSize();
                     page.drawImage(embeddedSigImage, {
                         x: width - sigDims.width - 40,
                         y: 40,
@@ -765,6 +786,15 @@
                 console.error("PDF-Lib Overlay Error:", err);
                 throw err;
             }
+        }
+
+        const pdfBytes = await pdfDoc.save();
+        return new Blob([pdfBytes], { type: 'application/pdf' });
+
+            } catch (err) {
+            console.error("PDF-Lib Overlay Error:", err);
+            throw err;
+        }
         }
 
         async function savePOD() {
