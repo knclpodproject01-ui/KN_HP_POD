@@ -130,29 +130,47 @@
       statusEl.textContent = text;
     }
 
-    async function isUserAllowed(client, userId) {
-      if (!userId) return false;
+    // 1. ดึงข้อมูลสิทธิ์และ role จาก TBL_POD_ALLOWED_USERS
+    async function getAllowedUser(client, userId) {
+      if (!userId) return null;
       const { data, error } = await client
         .from("TBL_POD_ALLOWED_USERS")
-        .select("user_uid, is_active")
+        .select("user_uid, is_active, role")
         .eq("user_uid", userId)
         .eq("is_active", true)
         .maybeSingle();
 
       if (error) {
         console.error("Allowlist check error:", error.message);
-        return false;
+        return null;
       }
-      return Boolean(data);
+      return data; // คืนค่า { user_uid, is_active, role } หรือ null
     }
 
-    function redirectToSearch() {
-      const currentParams = new URLSearchParams(window.location.search);
-      const rawNext = (currentParams.get("next") || "search.html").trim();
-      // ป้องกัน open redirect โดยอนุญาตเฉพาะชื่อไฟล์ในโฟลเดอร์เดียวกัน (เช่น assign.html หรือ search.html)
-      const safeTarget = /^[a-zA-Z0-9_-]+\.html$/.test(rawNext) ? rawNext : "search.html";
+    // 2. แยกเส้นทางตาม role (admin / super -> menu.html, driver -> search.html)
+    function redirectByRole(role) {
+      const normalizedRole = (role || "driver").trim().toLowerCase();
+      sessionStorage.setItem("hp_auth_role", normalizedRole);
 
-      const nextUrl = new URL(safeTarget, window.location.href);
+      const currentParams = new URLSearchParams(window.location.search);
+      const rawNext = (currentParams.get("next") || "").trim();
+
+      // กำหนดหน้าเริ่มต้นตาม role
+      const defaultPage = (normalizedRole === "admin" || normalizedRole === "super")
+        ? "menu.html"
+        : "search.html";
+
+      // ถ้ามี ?next=... ที่ปลอดภัย ให้ไปหน้านั้น แต่ถ้าเป็น driver ห้ามเข้า menu.html
+      let targetPage = defaultPage;
+      if (/^[a-zA-Z0-9_-]+\.html$/.test(rawNext)) {
+        if (normalizedRole === "driver" && rawNext === "menu.html") {
+          targetPage = "search.html";
+        } else {
+          targetPage = rawNext;
+        }
+      }
+
+      const nextUrl = new URL(targetPage, window.location.href);
       if (currentParams.get("trip_number")) {
         nextUrl.searchParams.set("trip_number", currentParams.get("trip_number"));
       }
@@ -209,19 +227,20 @@
         const canContinue = await resolveLineUid();
         if (!canContinue) return;
 
-        // ตรวจสอบว่ามี session เดิมที่ UID ได้รับอนุญาตใน TBL_POD_ALLOWED_USERS อยู่แล้วหรือไม่
+        // ตรวจสอบ session เดิม
         const { data: sessionData } = await db.auth.getSession();
         const activeUser = sessionData?.session?.user;
         if (activeUser) {
-          const allowed = await isUserAllowed(db, activeUser.id);
-          if (allowed) {
+          const allowedUser = await getAllowedUser(db, activeUser.id);
+          if (allowedUser) {
             sessionStorage.setItem("hp_auth_uid", activeUser.id);
             sessionStorage.setItem("hp_auth_email", activeUser.email || "");
-            redirectToSearch();
+            redirectByRole(allowedUser.role);
             return;
           } else {
             await db.auth.signOut();
             sessionStorage.removeItem("hp_auth_uid");
+            sessionStorage.removeItem("hp_auth_role");
           }
         }
 
@@ -251,17 +270,23 @@
         }
 
         const user = data?.user;
-        const allowed = await isUserAllowed(db, user?.id);
-        if (!user || !allowed) {
+        const allowedUser = await getAllowedUser(db, user?.id);
+        if (!user || !allowedUser) {
           await db.auth.signOut();
           sessionStorage.removeItem("hp_auth_uid");
+          sessionStorage.removeItem("hp_auth_role");
           throw new Error(`บัญชีนี้ (${user?.id || "ไม่ทราบ UID"}) ไม่ได้รับอนุญาตให้ใช้งานระบบ HP POD`);
         }
 
         sessionStorage.setItem("hp_auth_uid", user.id);
         sessionStorage.setItem("hp_auth_email", user.email || email);
-        setMsg("เข้าสู่ระบบสำเร็จ กำลังไปหน้าค้นหา...");
-        redirectToSearch();
+
+        const role = (allowedUser.role || "driver").trim().toLowerCase();
+        setMsg(role === "admin" || role === "super"
+          ? "เข้าสู่ระบบสำเร็จ กำลังไปหน้าเมนูหลัก..."
+          : "เข้าสู่ระบบสำเร็จ กำลังไปหน้าค้นหา...");
+
+        redirectByRole(role);
       } catch (err) {
         setMsg(`เข้าสู่ระบบไม่สำเร็จ: ${err.message || err}`, true);
         loginBtn.disabled = false;
