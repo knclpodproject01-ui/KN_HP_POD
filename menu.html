@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KN_HP_POD - Main Menu</title>
+  <style>
+    :root {
+      --primary: #003369;        /* โทนน้ำเงินเข้มสไตล์ Logistics */
+      --primary-light: #e8f0fe;
+      --accent: #0099da;         /* ฟ้าสว่างสำหรับไฮไลต์ */
+      --bg-page: #f4f6f9;
+      --bg-card: #ffffff;
+      --text-main: #1e293b;
+      --text-muted: #64748b;
+      --border: #e2e8f0;
+      --danger: #dc2626;
+      --danger-bg: #fef2f2;
+      --super-badge: #7c3aed;
+      --admin-badge: #0284c7;
+      --radius: 12px;
+      --shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+      --shadow-hover: 0 6px 16px rgba(0, 51, 105, 0.12);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Thai", sans-serif;
+    }
+
+    body {
+      background-color: var(--bg-page);
+      color: var(--text-main);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    /* --- Top Header Bar --- */
+    .topbar {
+      background-color: var(--primary);
+      color: #ffffff;
+      padding: 14px 20px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
+    }
+
+    .topbar-inner {
+      max-width: 1100px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-title {
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+
+    .brand-sub {
+      font-size: 0.78rem;
+      opacity: 0.8;
+      display: block;
+    }
+
+    .user-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .user-info {
+      text-align: right;
+      font-size: 0.85rem;
+    }
+
+    .role-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      background-color: var(--admin-badge);
+      color: #fff;
+    }
+
+    .role-badge.super {
+      background-color: var(--super-badge);
+    }
+
+    .btn-logout {
+      background-color: rgba(255, 255, 255, 0.15);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+      white-space: nowrap;
+    }
+
+    .btn-logout:hover {
+      background-color: var(--danger);
+      border-color: var(--danger);
+    }
+
+    /* --- Main Container --- */
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 24px 16px 48px;
+    }
+
+    .menu-section {
+      margin-bottom: 30px;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 14px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--border);
+    }
+
+    .section-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--primary);
+    }
+
+    .section-desc {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      margin-left: auto;
+    }
+
+    /* --- Menu Grid --- */
+    .menu-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+
+    .menu-card {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background-color: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      text-decoration: none;
+      color: var(--text-main);
+      box-shadow: var(--shadow);
+      transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+      min-height: 76px;
+    }
+
+    .menu-card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-hover);
+      border-color: var(--accent);
+    }
+
+    .menu-card:active {
+      transform: scale(0.99);
+    }
+
+    .card-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      background-color: var(--primary-light);
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .card-icon svg {
+      width: 22px;
+      height: 22px;
+    }
+
+    .card-content {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .card-title {
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: var(--text-main);
+      margin-bottom: 2px;
+    }
+
+    .card-sub {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .card-arrow {
+      color: #94a3b8;
+      font-size: 1.1rem;
+      font-weight: bold;
+    }
+
+    /* คลาสสำหรับเมนูเฉพาะ super (ซ่อนไว้เป็นค่าเริ่มต้น แล้วเปิดด้วย JS) */
+    .super-only {
+      display: none;
+    }
+
+    /* --- Responsive Mobile --- */
+    @media (max-width: 860px) {
+      .menu-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .section-desc {
+        display: none;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .topbar {
+        padding: 12px 14px;
+      }
+      .brand-sub {
+        display: none;
+      }
+      .user-name {
+        display: none; /* ซ่อนชื่อเต็มบนจอมือถือเล็ก เหลือแค่ Badge Role */
+      }
+      .menu-grid {
+        grid-template-columns: 1fr;
+        gap: 10px;
+      }
+      .menu-card {
+        padding: 14px;
+        min-height: 68px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Navigation Bar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div>
+          <span class="brand-title">KN_HP_POD</span>
+          <span class="brand-sub">Proof of Delivery Management</span>
+        </div>
+      </div>
+
+      <div class="user-actions">
+        <div class="user-info">
+          <span class="user-name" id="displayUserEmail">user@kuehne-nagel.com</span>
+          <!-- เปลี่ยน class เป็น "role-badge super" เมื่อ role เป็น super -->
+          <span class="role-badge" id="displayUserRole">ADMIN</span>
+        </div>
+        <button type="button" class="btn-logout" id="btnLogout">ออกจากระบบ</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="container">
+
+    <!-- หมวดที่ 1: งานจัดส่งและ POD -->
+    <section class="menu-section">
+      <div class="section-header">
+        <h2 class="section-title">1. งานจัดส่งและเอกสาร POD</h2>
+        <span class="section-desc">จัดการทริป บันทึกการส่ง และค้นหาสถานะ</span>
+      </div>
+      <div class="menu-grid">
+        <a href="assign.html" class="menu-card">
+          <div class="card-icon">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
+            </svg>
+          </div>
+          <div class="card-content">
+            <div class="card-title">มอบหมายงาน (Assign)</div>
+            <div class="card-sub">จัดทริปและจ่ายงานให้คนขับ</div>
+          </div>
+          <span class="card-arrow">›</span>
+        </a>
+
+        <a href="pod.html" class="menu-card">
+          <div class="card-icon">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/>
+            </svg>
+          </div>
+          <div class="card-content">
+            <div class="card-title">บันทึก / เซ็นรับ POD</div>
+            <div class="card-sub">จัดการหน้าเซ็นเอกสารและรูปถ่าย</div>
+          </div>
+          <span class="card-arrow">›</span>
+        </a>
+
+        <a href="search.html" class="menu-card">
+          <div class="card-icon">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+            </svg>
+          </div>
+          <div class="card-content">
+            <div class="card-title">ค้นหาเอกสาร (Search)</div>
+            <div class="card-sub">ตรวจสอบสถานะและดูไฟล์ POD</div>
+          </div>
+          <span class="card-arrow">›</span>
+        </a>
+      </div>
+    </section>
+
+    <!-- หมวดที่ 2: นำเข้าข้อมูลและอัปโหลดไฟล์ -->
+    <section class="menu-section">
+      <div class="section-header">
+        <h2 class="section-title">2. นำเข้าข้อมูลและอัปโหลดไฟล์</h2>
+        <span class="section-desc">จัดการข้อมูล ShipRef และไฟล์ PDF ต้นฉบับ</span>
+      </div>
+      <div class="menu-grid">
+        <a href="import_shipref.html" class="menu-card">
+          <div class="card-icon">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+            </svg>
+          </div>
+          <div class="card-content">
+            <div class="card-title">นำเข้า ShipRef</div>
+            <div class="card-sub">อัปโหลดรายการจัดส่งเข้าระบบ</div>
+          </div>
+          <span class="card-arrow">›</span>
+        </a>
+
+        <a href="upload_pdf.html" class="menu-card">
+          <div class="card-icon">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/>
+            </svg>
+          </div>
+          <div class="card-content">
+            <div class="card-title">อัปโหลด PDF รายไฟล์</div>
+            <div class="card-sub">อัปโหลดเอกสาร PDF เข้า R2</div>
+          </div>
+          <span class="card-arrow">›</span>
+        </a>
+
+        <a href="batch_upload.html" class="menu-card">
+          <div class="card-icon">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
+            </svg>
+          </div>
+          <div class="card-content">
+            <div class="card-title">อัปโหลดแบบกลุ่ม (Batch)</div>
+            <div class="card-sub">อัปโหลดไฟล์ PDF จำนวนมากพร้อมกัน</div>
+          </div>
+          <span class="card-arrow">›</span>
+        </a>
+      </div>
+    </section>
+
+    <!-- หมวดที่ 3: ข้อมูลหลักและรายงาน -->
+    <section class="menu-section">
+      <div class="section-header">
+        <h2 class="section-title">3. ข้อมูลหลักและรายงาน</h2>
+        <span class="section-desc">จัดการรายชื่อคนขับและสรุปรายงาน</span>
+      </div>
+      <div class="menu-grid">
+        <a href="driver.html" class="menu-card">
+          <div class="card-icon">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
+            </svg>
+          </div>
+          <div class="card-content">
+            <div class="card-title">ข้อมูลคนขับ (Drivers)</div>
+            <div class="card-sub">จัดการรายชื่อและ LINE ID คนขับ</div>
+          </div>
+          <span class="card-arrow">›</span>
+        </a>
+
+        <a href="report.html" class="menu-card">
+          <div class="card-icon">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
+          </div>
+          <div class="card-content">
+            <div class="card-title">รายงานสรุปผล (Report)</div>
+            <div class="card-sub">ตรวจสอบสถิติและส่งออกรายงาน</div>
+          </div>
+          <span class="card-arrow">›</span>
+        </a>
+      </div>
+    </section>
+
+  </main>
+
+</body>
+</html>
