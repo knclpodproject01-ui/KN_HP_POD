@@ -135,7 +135,7 @@
       if (!userId) return null;
       const { data, error } = await client
         .from("TBL_POD_ALLOWED_USERS")
-        .select("user_uid, is_active, role")
+        .select("user_uid, is_active, remark")
         .eq("user_uid", userId)
         .eq("is_active", true)
         .maybeSingle();
