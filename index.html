@@ -147,23 +147,23 @@
       return data; // คืนค่า { user_uid, is_active, role } หรือ null
     }
 
-    // 2. แยกเส้นทางตาม role (admin / super -> menu.html, driver -> search.html)
-    function redirectByRole(role) {
-      const normalizedRole = (role || "driver").trim().toLowerCase();
+    // 2. แยกเส้นทางตาม remark (admin / super -> menu.html, อื่นๆ -> search.html)
+    function redirectByRole(remarkValue) {
+      const normalizedRole = (remarkValue || "driver").trim().toLowerCase();
       sessionStorage.setItem("remark", normalizedRole);
 
       const currentParams = new URLSearchParams(window.location.search);
       const rawNext = (currentParams.get("next") || "").trim();
 
-      // กำหนดหน้าเริ่มต้นตาม role
+      // กำหนดหน้าเริ่มต้นตาม remark
       const defaultPage = (normalizedRole === "admin" || normalizedRole === "super")
         ? "menu.html"
         : "search.html";
 
-      // ถ้ามี ?next=... ที่ปลอดภัย ให้ไปหน้านั้น แต่ถ้าเป็น driver ห้ามเข้า menu.html
+      // ถ้ามี ?next=... ที่ปลอดภัย ให้ไปหน้านั้น แต่ถ้าไม่ใช่ admin/super ห้ามเข้า menu.html
       let targetPage = defaultPage;
       if (/^[a-zA-Z0-9_-]+\.html$/.test(rawNext)) {
-        if (normalizedRole === "driver" && rawNext === "menu.html") {
+        if (normalizedRole !== "admin" && normalizedRole !== "super" && rawNext === "menu.html") {
           targetPage = "search.html";
         } else {
           targetPage = rawNext;
@@ -235,7 +235,7 @@
           if (allowedUser) {
             sessionStorage.setItem("hp_auth_uid", activeUser.id);
             sessionStorage.setItem("hp_auth_email", activeUser.email || "");
-            redirectByRole(allowedUser.role);
+            redirectByRole(allowedUser.remark);
             return;
           } else {
             await db.auth.signOut();
@@ -278,10 +278,11 @@
           throw new Error(`บัญชีนี้ (${user?.id || "ไม่ทราบ UID"}) ไม่ได้รับอนุญาตให้ใช้งานระบบ HP POD`);
         }
 
+        // ใน loginForm submit
         sessionStorage.setItem("hp_auth_uid", user.id);
         sessionStorage.setItem("hp_auth_email", user.email || email);
 
-        const role = (allowedUser.role || "driver").trim().toLowerCase();
+        const role = (allowedUser.remark || "driver").trim().toLowerCase();
         setMsg(role === "admin" || role === "super"
           ? "เข้าสู่ระบบสำเร็จ กำลังไปหน้าเมนูหลัก..."
           : "เข้าสู่ระบบสำเร็จ กำลังไปหน้าค้นหา...");
