@@ -150,7 +150,7 @@
     // 2. แยกเส้นทางตาม role (admin / super -> menu.html, driver -> search.html)
     function redirectByRole(role) {
       const normalizedRole = (role || "driver").trim().toLowerCase();
-      sessionStorage.setItem("hp_auth_role", normalizedRole);
+      sessionStorage.setItem("remark", normalizedRole);
 
       const currentParams = new URLSearchParams(window.location.search);
       const rawNext = (currentParams.get("next") || "").trim();
@@ -240,7 +240,7 @@
           } else {
             await db.auth.signOut();
             sessionStorage.removeItem("hp_auth_uid");
-            sessionStorage.removeItem("hp_auth_role");
+            sessionStorage.removeItem("remark");
           }
         }
 
@@ -274,7 +274,7 @@
         if (!user || !allowedUser) {
           await db.auth.signOut();
           sessionStorage.removeItem("hp_auth_uid");
-          sessionStorage.removeItem("hp_auth_role");
+          sessionStorage.removeItem("remark");
           throw new Error(`บัญชีนี้ (${user?.id || "ไม่ทราบ UID"}) ไม่ได้รับอนุญาตให้ใช้งานระบบ HP POD`);
         }
 
