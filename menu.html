@@ -457,57 +457,7 @@
         return;
       }
 
-      // เช็กสิทธิ์จาก Supabase อีกครั้งเพื่อความปลอดภัย
-      const { data: allowedUser, error } = await db
-        .from("TBL_POD_ALLOWED_USERS")
-        .select("user_uid, is_active, role")
-        .eq("user_uid", user.id)
-        .eq("is_active", true)
-        .maybeSingle();
-
-      const role = (allowedUser?.role || "").trim().toLowerCase();
-
-      if (error || !allowedUser) {
-        await db.auth.signOut();
-        sessionStorage.clear();
-        window.location.href = "index.html";
-        return;
-      }
-
-      // ถ้าเป็น driver ให้เด้งไป search.html ทันที
-      if (role !== "admin" && role !== "super") {
-        window.location.href = "search.html";
-        return;
-      }
-
-      // แสดงข้อมูลผู้ใช้และป้าย Role
-      document.getElementById("displayUserEmail").textContent = user.email || "";
-      const roleBadge = document.getElementById("displayUserRole");
-      roleBadge.textContent = role.toUpperCase();
-      if (role === "super") {
-        roleBadge.classList.add("super");
-        document.querySelectorAll(".super-only").forEach((el) => {
-          el.style.display = "flex";
-        });
-      }
-
-      // ส่งต่อค่า line_uid ไปยังลิงก์เมนูต่างๆ หากมีค้างอยู่ใน sessionStorage
-      const lineUid = sessionStorage.getItem("line_uid");
-      if (lineUid) {
-        document.querySelectorAll(".menu-card").forEach((link) => {
-          const url = new URL(link.getAttribute("href"), window.location.href);
-          url.searchParams.set("line_uid", lineUid);
-          link.setAttribute("href", url.pathname + url.search);
-        });
-      }
-
-      // ปุ่มออกจากระบบ
-      document.getElementById("btnLogout").addEventListener("click", async () => {
-        await db.auth.signOut();
-        sessionStorage.removeItem("hp_auth_uid");
-        sessionStorage.removeItem("hp_auth_role");
-        window.location.href = "index.html";
-      });
+     const { data: allowedUser, error } = await db
     }
 
     initMenu();
