@@ -31,11 +31,36 @@
             justify-content: space-between;
             align-items: center;
             margin-bottom: 6px;
+            gap: 8px;
         }
 
         h2 {
             font-size: 16px;
             color: #1a1a1a;
+        }
+
+        .user-meta {
+            font-size: 11px;
+            color: #555;
+            margin-bottom: 6px;
+            background: #fff;
+            border: 1px solid #e0e0e0;
+            border-radius: 6px;
+            padding: 5px 8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .role-tag {
+            background: #e0f2fe;
+            color: #0369a1;
+            font-weight: bold;
+            padding: 1px 6px;
+            border-radius: 999px;
+            font-size: 10px;
         }
 
         .logout-btn {
@@ -224,13 +249,18 @@
             <button class="logout-btn" onclick="logout()">ออกจากระบบ</button>
         </div>
 
+        <div id="userMeta" class="user-meta" style="display:none;">
+            <span id="userEmailLabel">-</span>
+            <span id="userRoleLabel" class="role-tag">-</span>
+        </div>
+
         <div class="search-card">
             <label class="form-label">
-                <span>Trip Number</span>
+                <span>Trip Number (เว้นว่างเพื่อดึงงานที่ได้รับมอบหมายทั้งหมด)</span>
                 <span class="label-action" onclick="clearTrip()">ล้างค่า</span>
             </label>
             <div class="trip-row">
-                <input id="trip_number" placeholder="กรอก Trip Number...">
+                <input id="trip_number" placeholder="กรอก Trip Number หรือกดค้นหาเพื่อดูงานทั้งหมด...">
             </div>
 
             <button class="search-btn" onclick="searchOrders()">
@@ -251,40 +281,64 @@
         let cachedOrders = [];
         let currentTripNumber = "";
         let html5QrCode = null;
+        let currentUserProfile = null;
 
-        async function isUserAllowed(db, userId) {
-            if (!userId) return false;
+        async function getAllowedUserProfile(db, userId) {
+            if (!userId) return null;
             const { data, error } = await db
                 .from("TBL_POD_ALLOWED_USERS")
-                .select("user_uid, is_active")
+                .select("user_uid, email, remark, company, is_active")
                 .eq("user_uid", userId)
                 .eq("is_active", true)
                 .maybeSingle();
 
             if (error) {
                 console.error("Allowlist check error:", error.message);
-                return false;
+                return null;
             }
-            return Boolean(data);
+            if (!data) return null;
+
+            return {
+                user_uid: data.user_uid,
+                email: data.email || "",
+                role: (data.remark || "driver").trim().toLowerCase(),
+                company: (data.company || "").trim().toUpperCase(),
+                is_active: Boolean(data.is_active)
+            };
         }
 
         async function checkAuthGuard() {
             const { data } = await client.auth.getSession();
             const user = data?.session?.user;
-            const allowed = await isUserAllowed(client, user?.id);
-            if (!user || !allowed) {
+            const profile = await getAllowedUserProfile(client, user?.id);
+            if (!user || !profile) {
                 await client.auth.signOut();
                 sessionStorage.removeItem("hp_auth_uid");
+                sessionStorage.removeItem("remark");
                 window.location.href = "index.html";
                 return false;
             }
+
+            currentUserProfile = profile;
             sessionStorage.setItem("hp_auth_uid", user.id);
+            sessionStorage.setItem("remark", profile.role);
+
+            const metaEl = document.getElementById("userMeta");
+            const emailEl = document.getElementById("userEmailLabel");
+            const roleEl = document.getElementById("userRoleLabel");
+            if (metaEl && emailEl && roleEl) {
+                emailEl.textContent = profile.email || user.email || "-";
+                roleEl.textContent = `${profile.role.toUpperCase()}${profile.company ? " | " + profile.company : ""}`;
+                metaEl.style.display = "flex";
+            }
+
             return true;
         }
 
         async function logout() {
             await client.auth.signOut();
             sessionStorage.removeItem("hp_auth_uid");
+            sessionStorage.removeItem("remark");
             window.location.href = "index.html";
         }
 
@@ -307,8 +361,8 @@
 
             if (trip) {
                 document.getElementById("trip_number").value = trip;
-                searchOrders();
             }
+            searchOrders();
         };
 
         function renderOrders(orders) {
@@ -317,12 +371,13 @@
             }
 
             return orders.map(row => {
+                const driverInfo = row.driver_name ? `คนขับ: ${row.driver_name}${row.license_plate ? " (" + row.license_plate + ")" : ""}` : "";
                 return `
         <div class="order-row-compact">
             <div class="order-info">
                 <span class="trip-number-text">Trip: ${row.trip_number || '-'}</span>
                 <span class="destination-text">ปลายทาง: ${row.destination || '-'}</span>
-                <span class="remark-text">หมายเหตุ: ${row.destination_remark || '-'}</span>
+                <span class="remark-text">หมายเหตุ: ${row.destination_remark || '-'}${driverInfo ? " | " + driverInfo : ""}</span>
             </div>
             <button class="action-btn" onclick="openOrder('${row.trip_number}', '${row.destination}')">
                 เปิดข้อมูล
@@ -333,37 +388,113 @@
         }
 
         async function searchOrders() {
+            if (!currentUserProfile) {
+                const ok = await checkAuthGuard();
+                if (!ok) return;
+            }
+
             currentTripNumber = document.getElementById("trip_number").value.trim();
 
-            if (!currentTripNumber) {
-                alert("กรุณากรอก Trip Number");
+            if (currentTripNumber) {
+                localStorage.setItem("hp_trip_number", currentTripNumber);
+            } else {
+                localStorage.removeItem("hp_trip_number");
+            }
+
+            document.getElementById("result").innerHTML = `<div style="text-align:center; padding:10px; font-size:12px;">กำลังตรวจสอบสิทธิ์และค้นหาข้อมูล...</div>`;
+
+            // 1. คิวรี TBL_TRIP_ASSIGNMENTS ตามสิทธิ์ของผู้ใช้
+            let assignQuery = client
+                .from("TBL_TRIP_ASSIGNMENTS")
+                .select("trip_number, company, driver_uid, driver_name, license_plate, status");
+
+            if (currentUserProfile.role === "driver") {
+                // คนขับเห็นได้เฉพาะงานที่ถูก assign ให้ตนเอง (driver_uid)
+                assignQuery = assignQuery.eq("driver_uid", currentUserProfile.user_uid);
+                if (currentUserProfile.company) {
+                    assignQuery = assignQuery.eq("company", currentUserProfile.company);
+                }
+            } else if (currentUserProfile.role === "admin") {
+                // admin ของบริษัทนั้นๆ เห็นได้ทุก trip ของบริษัทตนเอง
+                if (!currentUserProfile.company) {
+                    document.getElementById("result").innerHTML = `<div style="color:red; text-align:center; font-size:12px;">ไม่พบข้อมูลบริษัทของบัญชี Admin</div>`;
+                    return;
+                }
+                assignQuery = assignQuery.eq("company", currentUserProfile.company);
+            } else if (currentUserProfile.role === "super") {
+                if (currentUserProfile.company) {
+                    assignQuery = assignQuery.eq("company", currentUserProfile.company);
+                }
+            } else {
+                // role อื่นๆ จำกัดให้เห็นเฉพาะที่ assign ให้ user_uid ตนเอง
+                assignQuery = assignQuery.eq("driver_uid", currentUserProfile.user_uid);
+            }
+
+            if (currentTripNumber) {
+                assignQuery = assignQuery.eq("trip_number", currentTripNumber);
+            }
+
+            const assignRes = await assignQuery;
+            if (assignRes.error) {
+                document.getElementById("result").innerHTML = `<div style="color:red; text-align:center; font-size:12px;">${assignRes.error.message}</div>`;
                 return;
             }
 
-            localStorage.setItem("hp_trip_number", currentTripNumber);
+            const assignedRows = assignRes.data || [];
+            if (assignedRows.length === 0) {
+                const scopeText = currentUserProfile.role === "admin"
+                    ? `ของบริษัท ${currentUserProfile.company}`
+                    : "ที่ได้รับมอบหมายให้คุณ";
+                const tripText = currentTripNumber ? `สำหรับ Trip Number "${currentTripNumber}" ` : "";
+                document.getElementById("result").innerHTML = `<div style="text-align:center; color:#777; padding: 10px; font-size:12px;">ไม่พบข้อมูล ${tripText}${scopeText}ใน TBL_TRIP_ASSIGNMENTS</div>`;
+                return;
+            }
 
-            document.getElementById("result").innerHTML = `<div style="text-align:center; padding:10px; font-size:12px;">กำลังค้นหา...</div>`;
+            const assignmentByTrip = new Map();
+            assignedRows.forEach(a => {
+                const tKey = (a.trip_number || "").trim();
+                if (tKey && !assignmentByTrip.has(tKey)) {
+                    assignmentByTrip.set(tKey, a);
+                }
+            });
 
-            const result = await client
+            const allowedTripNumbers = Array.from(assignmentByTrip.keys());
+
+            // 2. ดึงรายละเอียดปลายทางจาก TBL_KN_HP_POD_SHIPREF เฉพาะ trip_number ที่อยู่ใน TBL_TRIP_ASSIGNMENTS
+            let shiprefQuery = client
                 .from("TBL_KN_HP_POD_SHIPREF")
-                .select("trip_number,destination,destination_remark")
-                .eq("trip_number", currentTripNumber);
+                .select("trip_number, destination, destination_remark, company")
+                .in("trip_number", allowedTripNumbers);
 
-            if (result.error) {
-                document.getElementById("result").innerHTML = `<div style="color:red; text-align:center; font-size:12px;">${result.error.message}</div>`;
-                return;
+            if (currentUserProfile.role === "admin" && currentUserProfile.company) {
+                shiprefQuery = shiprefQuery.eq("company", currentUserProfile.company);
             }
 
-            if (!result.data || result.data.length === 0) {
-                document.getElementById("result").innerHTML = `<div style="text-align:center; color:#777; padding:10px; font-size:12px;">ไม่พบข้อมูลสำหรับ Trip Number นี้</div>`;
+            const shiprefRes = await shiprefQuery;
+            if (shiprefRes.error) {
+                document.getElementById("result").innerHTML = `<div style="color:red; text-align:center; font-size:12px;">${shiprefRes.error.message}</div>`;
                 return;
             }
 
             const uniqueMap = new Map();
-            result.data.forEach(item => {
-                const key = `${item.trip_number}|${item.destination}|${item.destination_remark}`;
+            (shiprefRes.data || []).forEach(item => {
+                const tKey = (item.trip_number || "").trim();
+                if (!assignmentByTrip.has(tKey)) return;
+
+                const assignMeta = assignmentByTrip.get(tKey);
+                if (currentUserProfile.role === "admin" && currentUserProfile.company) {
+                    const rowCompany = (item.company || assignMeta.company || "").trim().toUpperCase();
+                    if (rowCompany && rowCompany !== currentUserProfile.company) return;
+                }
+
+                const key = `${tKey}|${item.destination || ""}|${item.destination_remark || ""}`;
                 if (!uniqueMap.has(key)) {
-                    uniqueMap.set(key, item);
+                    uniqueMap.set(key, {
+                        ...item,
+                        trip_number: tKey,
+                        driver_name: assignMeta.driver_name || "",
+                        license_plate: assignMeta.license_plate || ""
+                    });
                 }
             });
 
@@ -380,7 +511,7 @@
     <div id="reader"></div>
 
     <div class="filter-row">
-        <input type="text" id="quickFilter" class="quick-filter-input" placeholder="🔍 กรองปลายทาง (Destination)..." oninput="filterOrders()">
+        <input type="text" id="quickFilter" class="quick-filter-input" placeholder="🔍 กรองปลายทาง หรือ Trip..." oninput="filterOrders()">
         <button class="scan-barcode-btn" onclick="startScanner()">📷 สแกน</button>
     </div>
 
@@ -431,7 +562,8 @@
             const keyword = document.getElementById("quickFilter").value.toLowerCase().trim();
 
             const filtered = cachedOrders.filter(row =>
-                row.destination && row.destination.toLowerCase().includes(keyword)
+                (row.destination && row.destination.toLowerCase().includes(keyword)) ||
+                (row.trip_number && row.trip_number.toLowerCase().includes(keyword))
             );
 
             document.getElementById("orderList").innerHTML = renderOrders(filtered);
