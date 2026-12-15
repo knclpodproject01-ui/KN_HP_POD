@@ -228,6 +228,23 @@
             margin-left: 8px;
         }
 
+        .action-btn.done {
+            background: #6c757d;
+            color: #ffffff;
+        }
+
+        .done-badge {
+            display: inline-block;
+            background: #e2e8f0;
+            color: #334155;
+            font-size: 10px;
+            font-weight: bold;
+            padding: 1px 6px;
+            border-radius: 999px;
+            margin-left: 4px;
+            vertical-align: middle;
+        }
+
         .column-header {
             padding: 6px 8px;
             border-radius: 4px;
@@ -371,16 +388,22 @@
             }
 
             return orders.map(row => {
+                const isDone = Boolean(row.is_stop_completed);
                 const driverInfo = row.driver_name ? `คนขับ: ${row.driver_name}${row.license_plate ? " (" + row.license_plate + ")" : ""}` : "";
+                const safeTrip = encodeURIComponent(row.trip_number || "");
+                const safeDest = encodeURIComponent(row.destination || "");
+                const doneBadge = isDone ? `<span class="done-badge">เสร็จสิ้น</span>` : "";
+                const btnLabel = isDone ? "เสร็จแล้ว / แก้ไข" : "เปิดข้อมูล";
+
                 return `
         <div class="order-row-compact">
             <div class="order-info">
-                <span class="trip-number-text">Trip: ${row.trip_number || '-'}</span>
+                <span class="trip-number-text">Trip: ${row.trip_number || '-'}${doneBadge}</span>
                 <span class="destination-text">ปลายทาง: ${row.destination || '-'}</span>
                 <span class="remark-text">หมายเหตุ: ${row.destination_remark || '-'}${driverInfo ? " | " + driverInfo : ""}</span>
             </div>
-            <button class="action-btn" onclick="openOrder('${row.trip_number}', '${row.destination}')">
-                เปิดข้อมูล
+            <button class="action-btn ${isDone ? 'done' : ''}" onclick="openOrder('${safeTrip}', '${safeDest}', ${isDone})">
+                ${btnLabel}
             </button>
         </div>
         `;
@@ -460,10 +483,10 @@
 
             const allowedTripNumbers = Array.from(assignmentByTrip.keys());
 
-            // 2. ดึงรายละเอียดปลายทางจาก TBL_KN_HP_POD_SHIPREF เฉพาะ trip_number ที่อยู่ใน TBL_TRIP_ASSIGNMENTS
+            // 2. ดึงรายละเอียดปลายทางและ stop_status จาก TBL_KN_HP_POD_SHIPREF เฉพาะ trip_number ที่อยู่ใน TBL_TRIP_ASSIGNMENTS
             let shiprefQuery = client
                 .from("TBL_KN_HP_POD_SHIPREF")
-                .select("trip_number, destination, destination_remark, company")
+                .select("trip_number, destination, destination_remark, company, stop_status")
                 .in("trip_number", allowedTripNumbers);
 
             if (currentUserProfile.role === "admin" && currentUserProfile.company) {
@@ -487,14 +510,25 @@
                     if (rowCompany && rowCompany !== currentUserProfile.company) return;
                 }
 
-                const key = `${tKey}|${item.destination || ""}|${item.destination_remark || ""}`;
+                const destKey = (item.destination || "").trim();
+                const remarkKey = (item.destination_remark || "").trim();
+                const key = `${tKey}|${destKey}|${remarkKey}`;
+                const rowIsDone = String(item.stop_status || "").trim().toUpperCase() === "Y";
+
                 if (!uniqueMap.has(key)) {
                     uniqueMap.set(key, {
                         ...item,
                         trip_number: tKey,
+                        destination: item.destination || "",
+                        destination_remark: item.destination_remark || "",
                         driver_name: assignMeta.driver_name || "",
-                        license_plate: assignMeta.license_plate || ""
+                        license_plate: assignMeta.license_plate || "",
+                        is_stop_completed: rowIsDone
                     });
+                } else {
+                    const existing = uniqueMap.get(key);
+                    // ถือว่า stop เสร็จสิ้นเมื่อทุกรายการใน stop นั้นมี stop_status เป็น 'Y'
+                    existing.is_stop_completed = Boolean(existing.is_stop_completed && rowIsDone);
                 }
             });
 
@@ -570,11 +604,23 @@
             document.getElementById("resultCount").innerText = filtered.length;
         }
 
-        function openOrder(tripNumber, destination) {
+        function openOrder(encodedTripNumber, encodedDestination, isDone = false) {
+            const tripNum = decodeURIComponent(encodedTripNumber || "");
+            const destName = decodeURIComponent(encodedDestination || "");
+
+            if (isDone) {
+                const proceed = confirm(
+                    `⚠️ คำเตือน: Stop ปลายทาง "${destName}" (Trip: ${tripNum}) บันทึกเสร็จสิ้นแล้ว (stop_status: Y)\n\nต้องการเข้าไปดูหรือแก้ไขข้อมูลในหน้า POD ต่อหรือไม่?`
+                );
+                if (!proceed) {
+                    return;
+                }
+            }
+
             const lineUid = sessionStorage.getItem("line_uid") || "";
             const url = new URL("pod.html", window.location.href);
-            url.searchParams.set("trip_number", tripNumber);
-            url.searchParams.set("destination", destination);
+            url.searchParams.set("trip_number", tripNum);
+            url.searchParams.set("destination", destName);
             if (lineUid) {
                 url.searchParams.set("line_uid", lineUid);
             }
