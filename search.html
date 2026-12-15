@@ -422,9 +422,7 @@
                 }
                 assignQuery = assignQuery.eq("company", currentUserProfile.company);
             } else if (currentUserProfile.role === "super") {
-                if (currentUserProfile.company) {
-                    assignQuery = assignQuery.eq("company", currentUserProfile.company);
-                }
+                // super สามารถเห็น trip ได้ทุกบริษัท (ไม่กรอง company)
             } else {
                 // role อื่นๆ จำกัดให้เห็นเฉพาะที่ assign ให้ user_uid ตนเอง
                 assignQuery = assignQuery.eq("driver_uid", currentUserProfile.user_uid);
@@ -442,9 +440,11 @@
 
             const assignedRows = assignRes.data || [];
             if (assignedRows.length === 0) {
-                const scopeText = currentUserProfile.role === "admin"
-                    ? `ของบริษัท ${currentUserProfile.company}`
-                    : "ที่ได้รับมอบหมายให้คุณ";
+                const scopeText = currentUserProfile.role === "super"
+                    ? "ของทุกบริษัท"
+                    : currentUserProfile.role === "admin"
+                        ? `ของบริษัท ${currentUserProfile.company}`
+                        : "ที่ได้รับมอบหมายให้คุณ";
                 const tripText = currentTripNumber ? `สำหรับ Trip Number "${currentTripNumber}" ` : "";
                 document.getElementById("result").innerHTML = `<div style="text-align:center; color:#777; padding: 10px; font-size:12px;">ไม่พบข้อมูล ${tripText}${scopeText}ใน TBL_TRIP_ASSIGNMENTS</div>`;
                 return;
