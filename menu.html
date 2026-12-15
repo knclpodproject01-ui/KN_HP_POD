@@ -441,41 +441,87 @@
 
   </main>
   <script>
-    let sbClient = null;
+   let sbClient = null;
 
-    async function initMenu() {
-      const cfg = window.APP_CONFIG || {};
-      if (!cfg.SUPABASE_URL || !cfg.SUPABASE_KEY) {
-        window.location.href = "index.html";
-        return;
-      }
+async function initMenu() {
+  const cfg = window.APP_CONFIG || {};
+  if (!cfg.SUPABASE_URL || !cfg.SUPABASE_KEY) {
+    window.location.href = "index.html";
+    return;
+  }
 
-      sbClient = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY);
-      const { data: sessionData } = await sbClient.auth.getSession();
-      const user = sessionData?.session?.user;
+  sbClient = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY);
+  const { data: sessionData } = await sbClient.auth.getSession();
+  const user = sessionData?.session?.user;
 
-      if (!user) {
-        window.location.href = "index.html";
-        return;
-      }
+  if (!user) {
+    window.location.href = "index.html";
+    return;
+  }
 
-      // TODO: ใส่โค้ดตรวจสอบสิทธิ์ (allowedUser) ต่อตรงนี้ให้สมบูรณ์
+  const { data: allowedUser, error } = await sbClient
+    .from("TBL_POD_ALLOWED_USERS")
+    .select("user_uid, is_active, remark")
+    .eq("user_uid", user.id)
+    .eq("is_active", true)
+    .maybeSingle();
+
+  if (error || !allowedUser) {
+    await sbClient.auth.signOut();
+    sessionStorage.removeItem("hp_auth_uid");
+    sessionStorage.removeItem("hp_auth_email");
+    sessionStorage.removeItem("remark");
+    window.location.href = "index.html";
+    return;
+  }
+
+  const emailText =
+    user.email || sessionStorage.getItem("hp_auth_email") || "user@kuehne-nagel.com";
+  const roleValue = (
+    allowedUser.remark ||
+    sessionStorage.getItem("remark") ||
+    "admin"
+  )
+    .trim()
+    .toLowerCase();
+
+  const emailEl = document.getElementById("displayUserEmail");
+  const roleEl = document.getElementById("displayUserRole");
+
+  if (emailEl) {
+    emailEl.textContent = emailText;
+  }
+
+  if (roleEl) {
+    roleEl.textContent = roleValue.toUpperCase();
+    roleEl.classList.toggle("super", roleValue === "super");
+  }
+
+  document.querySelectorAll(".super-only").forEach((el) => {
+    el.style.display = roleValue === "super" ? "flex" : "none";
+  });
+
+  sessionStorage.setItem("hp_auth_uid", user.id);
+  sessionStorage.setItem("hp_auth_email", emailText);
+  sessionStorage.setItem("remark", roleValue);
+}
+
+initMenu();
+
+async function logout() {
+  try {
+    if (sbClient) {
+      await sbClient.auth.signOut();
     }
-
-    initMenu();
-
-    async function logout() {
-      try {
-        if (sbClient) {
-          await sbClient.auth.signOut();
-        }
-      } catch (err) {
-        console.error("Logout error:", err);
-      } finally {
-        sessionStorage.removeItem("hp_auth_uid");
-        window.location.href = "index.html";
-      }
-    }
+  } catch (err) {
+    console.error("Logout error:", err);
+  } finally {
+    sessionStorage.removeItem("hp_auth_uid");
+    sessionStorage.removeItem("hp_auth_email");
+    sessionStorage.removeItem("remark");
+    window.location.href = "index.html";
+  }
+}
   </script>
 </body>
 
