@@ -293,7 +293,7 @@
           <!-- เปลี่ยน class เป็น "role-badge super" เมื่อ role เป็น super -->
           <span class="role-badge" id="displayUserRole">ADMIN</span>
         </div>
-        <button type="button" class="btn-logout" id="btnLogout">ออกจากระบบ</button>
+        <button type="button" class="btn-logout" id="btnLogout" onclick="logout()">ออกจากระบบ</button>
       </div>
     </div>
   </header>
@@ -461,6 +461,12 @@
     }
 
     initMenu();
+
+    async function logout() {
+            await client.auth.signOut();
+            sessionStorage.removeItem("hp_auth_uid");
+            window.location.href = "index.html";
+        }
   </script>
 </body>
 
