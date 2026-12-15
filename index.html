@@ -155,15 +155,24 @@
       const currentParams = new URLSearchParams(window.location.search);
       const rawNext = (currentParams.get("next") || "").trim();
 
-      // กำหนดหน้าเริ่มต้นตาม remark
-      const defaultPage = (normalizedRole === "admin" || normalizedRole === "super")
-        ? "menu.html"
-        : "search.html";
+      let defaultPage = "search.html";
+      if (normalizedRole === "admin") {
+        defaultPage = "menu_admin.html";
+      } else if (normalizedRole === "super") {
+        defaultPage = "menu.html";
+      }
 
-      // ถ้ามี ?next=... ที่ปลอดภัย ให้ไปหน้านั้น แต่ถ้าไม่ใช่ admin/super ห้ามเข้า menu.html
       let targetPage = defaultPage;
       if (/^[a-zA-Z0-9_-]+\.html$/.test(rawNext)) {
-        if (normalizedRole !== "admin" && normalizedRole !== "super" && rawNext === "menu.html") {
+        if (normalizedRole === "admin" && rawNext === "menu.html") {
+          targetPage = "menu_admin.html";
+        } else if (normalizedRole === "super" && rawNext === "menu_admin.html") {
+          targetPage = "menu.html";
+        } else if (
+          normalizedRole !== "admin" &&
+          normalizedRole !== "super" &&
+          (rawNext === "menu.html" || rawNext === "menu_admin.html")
+        ) {
           targetPage = "search.html";
         } else {
           targetPage = rawNext;
