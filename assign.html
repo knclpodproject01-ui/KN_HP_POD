@@ -84,12 +84,17 @@
     th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid #e2e8f0; vertical-align: middle; }
     th { background: #f8fafc; font-weight: 600; color: #334155; white-space: nowrap; }
     tbody tr:hover { background: #f8fafc; }
+    tbody tr.assigned-row { background: #fefce8; }
+    tbody tr.assigned-row:hover { background: #fef9c3; }
     tbody tr.selected-row { background: #f0f9ff; }
+    tbody tr.assigned-row.selected-row { background: #fef08a; }
     input[type="checkbox"] { width: 18px; height: 18px; cursor: pointer; accent-color: #0284c7; }
     .trip-summary {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
       margin-top: 10px;
       font-size: 0.9rem;
       color: #475569;
@@ -102,6 +107,31 @@
       font-weight: 600;
       background: #f1f5f9;
       color: #334155;
+    }
+    .status-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .status-tag.unassigned {
+      background: #dcfce7;
+      color: #166534;
+    }
+    .status-tag.assigned {
+      background: #fef08a;
+      color: #854d0e;
+      border: 1px solid #facc15;
+    }
+    .assigned-meta {
+      display: block;
+      font-size: 0.78rem;
+      color: #713f12;
+      margin-top: 3px;
     }
   </style>
 </head>
@@ -128,7 +158,7 @@
       <!-- List View แสดงผลลัพธ์การค้นหาพร้อม Checkbox -->
       <div id="tripListSection" style="display:none; margin-top: 16px;">
         <div class="trip-summary">
-          <span>เลือกรายการ Trip ที่ต้องการมอบหมายงาน:</span>
+          <span>เลือกรายการ Trip ที่ต้องการมอบหมายงาน (รายการที่ยังไม่ Assign อยู่ด้านบน):</span>
           <strong id="selectedCountText" style="color:#0284c7;">เลือกแล้ว 0 Trip</strong>
         </div>
         <div class="table-wrapper" style="max-height: 360px; overflow-y: auto;">
@@ -138,6 +168,7 @@
                 <th style="width: 44px; text-align: center;">
                   <input type="checkbox" id="selectAllTrips" title="เลือกทั้งหมด" />
                 </th>
+                <th>สถานะการ Assign</th>
                 <th>Assignment Date</th>
                 <th>Trip Number</th>
                 <th>Destination</th>
@@ -271,7 +302,6 @@
 
       currentUser = me;
 
-
       document.getElementById("userInfo").innerHTML = `
         ผู้ใช้งาน: <strong>${escapeHtml(me.email)}</strong>
         <span class="badge">${escapeHtml(me.remark.toUpperCase())} | ${escapeHtml((me.company || "").toUpperCase())}</span>
@@ -291,7 +321,6 @@
         .eq("remark", "driver")
         .eq("is_active", true);
 
-      // หากเป็น admin ให้กรองเฉพาะคนขับในบริษัทตนเอง
       if (me.remark === "admin" && me.company) {
         query = query.ilike("company", me.company.trim());
       }
@@ -358,12 +387,98 @@
       }
     });
 
+    async function fetchAssignedTripMap(tripNumbers) {
+      const assignedMap = new Map();
+      if (!tripNumbers || tripNumbers.length === 0) return assignedMap;
+
+      const { data, error } = await db
+        .from("TBL_TRIP_ASSIGNMENTS")
+        .select("trip_number, driver_name, license_plate, vehicle_type, status")
+        .in("trip_number", tripNumbers);
+
+      if (!error && Array.isArray(data)) {
+        data.forEach((rec) => {
+          const key = (rec.trip_number || "").trim();
+          if (key) {
+            assignedMap.set(key, rec);
+          }
+        });
+      }
+      return assignedMap;
+    }
+
+    function renderTripSearchTable(checkedSet = new Set()) {
+      const tbody = document.getElementById("tripSearchTableBody");
+
+      tbody.innerHTML = searchedTrips.map((item, idx) => {
+        const destText = Array.from(item.destinations).join(", ") || "-";
+        const remarkText = Array.from(item.remarks).join(", ") || "-";
+        const isChecked = checkedSet.has(item.trip_number);
+
+        let statusCellHtml = '<span class="status-tag unassigned">ยังไม่ Assign</span>';
+        if (item.isAssigned) {
+          const info = item.assignedInfo || {};
+          const metaParts = [info.driver_name, info.license_plate, info.status].filter(Boolean);
+          const metaText = metaParts.length > 0 ? metaParts.join(" • ") : "มีข้อมูลในระบบแล้ว";
+          statusCellHtml = `
+            <span class="status-tag assigned">Assign แล้ว</span>
+            <span class="assigned-meta">${escapeHtml(metaText)}</span>
+          `;
+        }
+
+        return `
+          <tr class="${item.isAssigned ? "assigned-row" : ""} ${isChecked ? "selected-row" : ""}">
+            <td style="text-align: center;">
+              <input type="checkbox" class="trip-checkbox" data-index="${idx}" value="${escapeHtml(item.trip_number)}" ${isChecked ? "checked" : ""} />
+            </td>
+            <td>${statusCellHtml}</td>
+            <td style="white-space: nowrap;">${escapeHtml(item.assignment_date)}</td>
+            <td><strong>${escapeHtml(item.trip_number)}</strong></td>
+            <td>${escapeHtml(destText)}</td>
+            <td>${escapeHtml(remarkText)}</td>
+            <td><span class="pill">${escapeHtml(item.company.toUpperCase())}</span></td>
+          </tr>
+        `;
+      }).join("");
+
+      document.querySelectorAll(".trip-checkbox").forEach((cb) => {
+        cb.addEventListener("change", updateSelectedCount);
+      });
+
+      updateSelectedCount();
+    }
+
+    async function refreshSearchedTripsAssignmentStatus(checkedSet = new Set()) {
+      if (!searchedTrips || searchedTrips.length === 0) return;
+
+      const tripNumbers = searchedTrips.map((t) => t.trip_number);
+      const assignedMap = await fetchAssignedTripMap(tripNumbers);
+
+      searchedTrips = searchedTrips.map((item) => {
+        const assignedInfo = assignedMap.get(item.trip_number) || null;
+        return {
+          ...item,
+          isAssigned: Boolean(assignedInfo),
+          assignedInfo
+        };
+      });
+
+      // จัดลำดับ: ยังไม่เคย assign (0) ไว้ด้านบน, เคย assign แล้ว (1) ไว้ด้านล่าง
+      searchedTrips.sort((a, b) => {
+        if (a.isAssigned !== b.isAssigned) {
+          return a.isAssigned ? 1 : -1;
+        }
+        return a.trip_number.localeCompare(b.trip_number, undefined, { numeric: true, sensitivity: "base" });
+      });
+
+      renderTripSearchTable(checkedSet);
+    }
+
     document.getElementById("searchTripBtn").addEventListener("click", async () => {
       const dateVal = document.getElementById("knAssignmentDate").value.trim();
       const searchBtn = document.getElementById("searchTripBtn");
       const searchMsg = document.getElementById("searchMsg");
       const listSection = document.getElementById("tripListSection");
-      const tbody = document.getElementById("tripSearchTableBody");
 
       searchMsg.className = "alert";
       searchMsg.textContent = "";
@@ -382,20 +497,16 @@
         .select("assignment_date, trip_number, destination, destination_remark, company")
         .eq("assignment_date", dateVal);
 
-      // กรองตาม company ของผู้ใช้งาน (me.company.toUpperCase())
       if (currentUser && currentUser.company && currentUser.remark !== "super") {
         query = query.eq("company", currentUser.company.trim().toUpperCase());
-      } else if (currentUser && currentUser.company && currentUser.remark === "super") {
-        // กรณี super สามารถเห็นทั้งหมดหรือกรองตาม company หากระบุไว้; ที่นี่ดึงทั้งหมดของวันนั้นเรียงตาม company
       }
 
       const { data, error } = await query
         .order("trip_number", { ascending: true });
 
-      searchBtn.disabled = false;
-      searchBtn.textContent = "ค้นหา Trip Number";
-
       if (error) {
+        searchBtn.disabled = false;
+        searchBtn.textContent = "ค้นหา Trip Number";
         listSection.style.display = "none";
         searchMsg.className = "alert error";
         searchMsg.textContent = `ค้นหาข้อมูลไม่สำเร็จ: ${error.message}`;
@@ -403,6 +514,8 @@
       }
 
       if (!data || data.length === 0) {
+        searchBtn.disabled = false;
+        searchBtn.textContent = "ค้นหา Trip Number";
         listSection.style.display = "none";
         searchedTrips = [];
         searchMsg.className = "alert info";
@@ -411,7 +524,6 @@
         return;
       }
 
-      // จัดกลุ่มตาม trip_number เพื่อไม่ให้แสดง Trip ซ้ำซ้อนใน List View (รวม destination / remark ที่แตกต่างกัน)
       const groupedMap = new Map();
       data.forEach((row) => {
         const tripKey = (row.trip_number || "").trim();
@@ -433,6 +545,9 @@
 
       searchedTrips = Array.from(groupedMap.values());
 
+      searchBtn.disabled = false;
+      searchBtn.textContent = "ค้นหา Trip Number";
+
       if (searchedTrips.length === 0) {
         listSection.style.display = "none";
         searchMsg.className = "alert info";
@@ -440,30 +555,7 @@
         return;
       }
 
-      tbody.innerHTML = searchedTrips.map((item, idx) => {
-        const destText = Array.from(item.destinations).join(", ") || "-";
-        const remarkText = Array.from(item.remarks).join(", ") || "-";
-        return `
-          <tr>
-            <td style="text-align: center;">
-              <input type="checkbox" class="trip-checkbox" data-index="${idx}" value="${escapeHtml(item.trip_number)}" />
-            </td>
-            <td style="white-space: nowrap;">${escapeHtml(item.assignment_date)}</td>
-            <td><strong>${escapeHtml(item.trip_number)}</strong></td>
-            <td>${escapeHtml(destText)}</td>
-            <td>${escapeHtml(remarkText)}</td>
-            <td><span class="pill">${escapeHtml(item.company.toUpperCase())}</span></td>
-          </tr>
-        `;
-      }).join("");
-
-      document.querySelectorAll(".trip-checkbox").forEach((cb) => {
-        cb.addEventListener("change", updateSelectedCount);
-      });
-
-      document.getElementById("selectAllTrips").checked = false;
-      document.getElementById("selectAllTrips").indeterminate = false;
-      updateSelectedCount();
+      await refreshSearchedTripsAssignmentStatus();
       listSection.style.display = "block";
     });
 
@@ -557,11 +649,10 @@
       msg.className = "alert success";
       msg.textContent = `มอบหมายงานจำนวน ${payload.length} Trip (${assignedList}) เรียบร้อยแล้ว`;
 
-      // ล้างการเลือก checkbox หลังบันทึกสำเร็จ
-      selectedCheckboxes.forEach((cb) => { cb.checked = false; });
-      updateSelectedCount();
-
-      await loadAssignments();
+      await Promise.all([
+        loadAssignments(),
+        refreshSearchedTripsAssignmentStatus()
+      ]);
     });
 
     initPage();
